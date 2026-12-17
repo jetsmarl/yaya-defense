@@ -61,12 +61,12 @@ def styles_xml(s: str) -> str:
     if "xmlns:tools=" not in s:
         s = s.replace("<resources", '<resources xmlns:tools="http://schemas.android.com/tools"', 1)
     if "windowLayoutInDisplayCutoutMode" not in s and "AppTheme.NoActionBar" in s:
-        s = s.replace(
-            '<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">',
-            '<style name="AppTheme.NoActionBar" parent="Theme.AppCompat.DayNight.NoActionBar">\n'
-            '        <item name="android:windowFullscreen">true</item>\n'
-            '        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>',
-            1,
+        s = re.sub(
+            r'(<style\s+name="AppTheme\.NoActionBar"[^>]*>)',
+            r'\1\n        <item name="android:windowFullscreen">true</item>\n'
+            r'        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>',
+            s,
+            count=1,
         )
     return s
 

@@ -16,8 +16,9 @@ import { atomText } from '../src/data/atoms';
 import { battleAtomText } from '../src/data/atoms-battle';
 import { CHAPTER_NAMES, LEVELS } from '../src/data/levels';
 import { PLANTS, PLANT_ORDER } from '../src/data/plants';
-import { SKIN_CATALOG } from '../src/ui/widgets';
 import type { Item, Voice } from '../src/core/types';
+
+const SKIN_NAMES = ['魔术帽', '酷墨镜', '小皇冠', '蝴蝶结', '太阳帽', '小彩虹', '樱花发卡', '星星发箍'];
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = resolve(root, 'src/data/generated');
@@ -101,7 +102,7 @@ const uiPhrases = new Set<string>([
   ...CHAPTER_NAMES,
   ...LEVELS.flatMap((lv) => [lv.name, `准备保卫${lv.name}，点绿色按钮出发`]),
   ...PLANT_ORDER.map((id) => `${PLANTS[id].name},点一块草坪种下去`),
-  ...SKIN_CATALOG.flatMap((sk) => [`恭喜获得${sk.name}`, `小芽芽戴上${sk.name}啦`, `戴上${sk.name}真好看`]),
+  ...SKIN_NAMES.flatMap((name) => [`恭喜获得${name}`, `小芽芽戴上${name}啦`, `戴上${name}真好看`]),
 ]);
 
 function hashId(text: string): string {
