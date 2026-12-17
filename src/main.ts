@@ -16,7 +16,7 @@ const game = new Phaser.Game({
   height: H,
   backgroundColor: COLORS.sky,
   scale: {
-    mode: Phaser.Scale.FIT,
+    mode: Phaser.Scale.EXPAND,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
   render: { antialias: true, roundPixels: false },

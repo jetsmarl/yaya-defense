@@ -208,11 +208,26 @@ export function drawDots(
   return c;
 }
 
-/** 共用绘本蓝天白云绿草坡背景 */
+/** 配合 Phaser.Scale.EXPAND 居中摄像机，并在离场时统一停掉旧语音、防串音 */
+export function fitViewportCamera(scene: Phaser.Scene): void {
+  const sync = () => {
+    const cam = scene.cameras.main;
+    if (cam) cam.setScroll((W - cam.width) / 2, (H - cam.height) / 2);
+  };
+  sync();
+  scene.scale.on('resize', sync);
+  scene.events.once('shutdown', () => {
+    scene.scale.off('resize', sync);
+    audio.stopVoice();
+  });
+}
+
+/** 共用绘本蓝天白云绿草坡背景（向四周全景延展，20:9 手机与 4:3 平板全满屏无黑边） */
 export function drawStorybookBg(scene: Phaser.Scene, grassY = 520): void {
+  fitViewportCamera(scene);
   const g = scene.add.graphics();
   g.fillGradientStyle(0x69bfff, 0x69bfff, 0xbbe7ff, 0xbbe7ff, 1);
-  g.fillRect(0, 0, W, grassY + 20);
+  g.fillRect(-700, -400, W + 1400, grassY + 420);
 
   // 暖阳
   g.fillStyle(0xffe066, 0.3);
@@ -220,11 +235,13 @@ export function drawStorybookBg(scene: Phaser.Scene, grassY = 520): void {
   g.fillStyle(0xffd23f, 1);
   g.fillCircle(120, 96, 46);
 
-  // 软绵白云
+  // 软绵白云（含左右超宽屏延展区）
   const clouds = [
+    { x: -180, y: 110, s: 1.0 },
     { x: 320, y: 92, s: 1.0 },
     { x: 760, y: 68, s: 0.85 },
     { x: 1090, y: 120, s: 1.1 },
+    { x: 1440, y: 96, s: 0.95 },
   ];
   for (const cl of clouds) {
     g.fillStyle(0xffffff, 0.85);
@@ -236,14 +253,16 @@ export function drawStorybookBg(scene: Phaser.Scene, grassY = 520): void {
 
   // 远山绿坡
   g.fillStyle(0x88d468, 1);
+  g.fillEllipse(-260, grassY + 18, 720, 190);
   g.fillEllipse(260, grassY + 10, 620, 180);
   g.fillEllipse(980, grassY + 16, 740, 200);
+  g.fillEllipse(1540, grassY + 18, 720, 190);
 
   // 前景草坪
   g.fillStyle(0x6ec946, 1);
-  g.fillRect(0, grassY, W, H - grassY);
+  g.fillRect(-700, grassY, W + 1400, H - grassY + 500);
   g.fillStyle(0x96df5d, 1);
-  g.fillRect(0, grassY, W, 14);
+  g.fillRect(-700, grassY, W + 1400, 14);
 }
 
 export interface YayaWidget {

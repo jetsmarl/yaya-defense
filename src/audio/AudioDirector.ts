@@ -8,7 +8,9 @@ import type { Voice } from '../core/types';
  * 开发环境:没有 mp3 时回退到浏览器 speechSynthesis。
  * 音效:柔和温暖的绘本木琴 / 气泡 / 竖琴合成音效，不刺耳。
  *
- * 关键规则:语音优先级高于音效 —— 读题时音效自动 duck，避免孩子听不清题。
+ * 关键规则:
+ *   1. 严格单通道互斥 —— 新语音播报前立刻强停当前音轨，绝不出现两个声音打架。
+ *   2. 语音优先级高于音效 —— 读题时音效自动 duck，避免孩子听不清题。
  */
 
 type SfxName = 'tap' | 'plant' | 'correct' | 'wrong' | 'sun' | 'burst' | 'win' | 'hit' | 'shield';
@@ -25,7 +27,10 @@ export class AudioDirector {
   private textManifest: Record<string, string> | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private speaking = false;
-  private queue: string[] = [];
+  private voiceGen = 0;
+  private currentSource: AudioBufferSourceNode | null = null;
+  private gapTimer: ReturnType<typeof setTimeout> | null = null;
+  private cancelWait: (() => void) | null = null;
   sfxOn = true;
   voiceOn = true;
 
@@ -36,7 +41,12 @@ export class AudioDirector {
       return;
     }
     try {
-      const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const win = window as unknown as {
+        AudioContext?: typeof AudioContext;
+        webkitAudioContext?: typeof AudioContext;
+      };
+      const Ctor = win.AudioContext ?? win.webkitAudioContext;
+      if (!Ctor) return;
       this.ctx = new Ctor();
       this.master = this.ctx.createGain();
       this.master.gain.value = 0.88;
@@ -136,105 +146,161 @@ export class AudioDirector {
 
     switch (name) {
       case 'tap':
-        // 温润小木琴轻点
         this.tone(740, t, 0.08, 0.14 * d, 'sine', 690, true);
         break;
       case 'plant':
-        // 种下植物的气泡“啵~”声
         this.tone(320, t, 0.11, 0.18 * d, 'sine', 520);
         this.tone(523, t + 0.07, 0.14, 0.16 * d, 'sine', 659, true);
         break;
       case 'correct':
-        // 明亮绘本大三和弦铃音
         [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
           this.tone(f, t + i * 0.065, 0.22, 0.18 * d, 'sine', undefined, true);
         });
         break;
       case 'wrong':
-        // 柔和木鱼轻提醒（绝不刺耳）
         this.tone(392, t, 0.12, 0.11 * d, 'sine', 349);
         this.tone(329.6, t + 0.1, 0.15, 0.1 * d, 'sine', 293.7);
         break;
       case 'sun':
-        // 阳光铃铛闪耀音
         this.tone(880, t, 0.12, 0.13 * d, 'sine', undefined, true);
         this.tone(1174.66, t + 0.06, 0.18, 0.15 * d, 'sine', undefined, true);
         break;
       case 'burst':
-        // 彩虹竖琴琶音
         [523.25, 587.33, 659.25, 783.99, 880, 1046.5].forEach((f, i) => {
           this.tone(f, t + i * 0.055, 0.26, 0.17 * d, 'sine', undefined, true);
         });
         break;
       case 'win':
-        // 欢快凯旋风铃
         [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
           this.tone(f, t + i * 0.09, 0.34, 0.19 * d, 'sine', undefined, true);
         });
         break;
       case 'hit':
-        // 柔和软垫轻击，彻底告别尖锐方波
         this.tone(165, t, 0.065, 0.09 * d, 'triangle', 78);
         break;
       case 'shield':
-        // 暖色护盾叮咚
         this.tone(440, t, 0.15, 0.16 * d, 'sine', undefined, true);
         this.tone(659.25, t + 0.1, 0.22, 0.18 * d, 'sine', undefined, true);
         break;
     }
   }
 
-  /** 播放一句话:优先整句 AI MP3 → 全原子 AI MP3 拼接 → 系统 TTS 回退 */
+  /** 播放一句话:严格单通道互斥，优先整句 AI MP3 → 全原子 AI MP3 拼接 → 系统 TTS 回退 */
   speak(voice: Voice | string | undefined): void {
     if (!this.voiceOn || !voice) return;
     this.unlock();
     const v: Voice = typeof voice === 'string' ? { text: voice } : voice;
     this.stopVoice();
+    const gen = this.voiceGen;
 
     if (v.text && this.textManifest?.[v.text]) {
-      void this.playSequence([this.textManifest[v.text]]);
+      void this.playSequence([this.textManifest[v.text]], gen);
       return;
     }
 
     if (this.voiceManifest && v.atoms?.length) {
       const urls = v.atoms.map((a) => this.voiceManifest![a]).filter(Boolean);
       if (urls.length === v.atoms.length) {
-        void this.playSequence(urls);
+        void this.playSequence(urls, gen);
         return;
       }
     }
-    if (v.text) this.tts(v.text);
+    if (v.text) this.tts(v.text, gen);
   }
 
-  private async playSequence(urls: string[]): Promise<void> {
-    if (!this.ctx || !this.master) return;
+  private async playSequence(urls: string[], gen: number): Promise<void> {
+    if (!this.ctx || !this.master || gen !== this.voiceGen) return;
     this.speaking = true;
-    this.queue = urls.slice();
-    for (const url of urls) {
-      if (!this.queue.length) break;
-      const buf = await this.buffer(url);
-      if (!buf || !this.queue.length) continue;
-      await new Promise<void>((resolve) => {
-        const src = this.ctx!.createBufferSource();
-        src.buffer = buf;
-        src.connect(this.master!);
-        src.onended = () => setTimeout(resolve, 20);
-        src.start();
-      });
+    try {
+      if (this.ctx.state === 'suspended') {
+        await this.ctx.resume().catch(() => {});
+      }
+      if (gen !== this.voiceGen) return;
+
+      for (const url of urls) {
+        if (gen !== this.voiceGen) return;
+        const buf = await this.buffer(url);
+        if (!buf || gen !== this.voiceGen) continue;
+
+        await new Promise<void>((resolve) => {
+          if (gen !== this.voiceGen || !this.ctx || !this.master) {
+            resolve();
+            return;
+          }
+          this.stopCurrentSource();
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.master);
+          this.currentSource = src;
+
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            if (this.currentSource === src) this.currentSource = null;
+            this.cancelWait = null;
+            resolve();
+          };
+          this.cancelWait = finish;
+
+          src.onended = () => {
+            if (this.currentSource === src) this.currentSource = null;
+            if (gen !== this.voiceGen) {
+              finish();
+              return;
+            }
+            this.gapTimer = setTimeout(() => {
+              this.gapTimer = null;
+              finish();
+            }, 20);
+          };
+          src.start();
+        });
+      }
+    } finally {
+      if (gen === this.voiceGen) {
+        this.speaking = false;
+      }
     }
-    this.speaking = false;
   }
 
-  private tts(text: string): void {
+  private stopCurrentSource(): void {
+    if (this.gapTimer !== null) {
+      clearTimeout(this.gapTimer);
+      this.gapTimer = null;
+    }
+    if (this.currentSource) {
+      try {
+        this.currentSource.onended = null;
+        this.currentSource.stop();
+        this.currentSource.disconnect();
+      } catch {
+        /* ignore already stopped source */
+      }
+      this.currentSource = null;
+    }
+    if (this.cancelWait) {
+      const done = this.cancelWait;
+      this.cancelWait = null;
+      done();
+    }
+  }
+
+  private tts(text: string, gen: number): void {
     try {
       const synth = window.speechSynthesis;
-      if (!synth) return;
+      if (!synth || gen !== this.voiceGen) return;
       const u = new SpeechSynthesisUtterance(text);
       u.lang = 'zh-CN';
       u.rate = 0.92;
       u.pitch = 1.1;
       this.speaking = true;
-      u.onend = () => (this.speaking = false);
+      u.onend = () => {
+        if (gen === this.voiceGen) this.speaking = false;
+      };
+      u.onerror = () => {
+        if (gen === this.voiceGen) this.speaking = false;
+      };
       synth.speak(u);
     } catch {
       /* WebView 无 TTS:正式版靠预生成 AI mp3,不影响可玩性 */
@@ -242,8 +308,9 @@ export class AudioDirector {
   }
 
   stopVoice(): void {
-    this.queue = [];
+    this.voiceGen++;
     this.speaking = false;
+    this.stopCurrentSource();
     try {
       window.speechSynthesis?.cancel();
     } catch {

@@ -322,7 +322,6 @@ export class HomeScene extends Phaser.Scene {
           toast(this, '先通过前一关就能玩啦！');
           return;
         }
-        audio.speak(lv.name);
         this.scene.start('Battle', { levelId: lv.id, store: this.store });
       });
 
@@ -335,7 +334,7 @@ export class HomeScene extends Phaser.Scene {
     const modal = this.add.container(0, 0).setDepth(700);
     this.wardrobeModal = modal;
 
-    modal.add(this.add.rectangle(W / 2, H / 2, W, H, COLORS.dim, 0.58).setInteractive());
+    modal.add(this.add.rectangle(W / 2, H / 2, W + 1400, H + 800, COLORS.dim, 0.58).setInteractive());
     const box = this.add.graphics();
     box.fillStyle(COLORS.cream, 1);
     box.fillRoundedRect(210, 96, 860, 608, 32);

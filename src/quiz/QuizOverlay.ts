@@ -41,7 +41,7 @@ export class QuizOverlay {
 
     this.root = scene.add.container(0, 0).setDepth(950);
 
-    const dim = scene.add.rectangle(W / 2, H / 2, W, H, COLORS.dim, 0.58);
+    const dim = scene.add.rectangle(W / 2, H / 2, W + 1400, H + 800, COLORS.dim, 0.58);
     dim.setInteractive();
     this.root.add(dim);
 

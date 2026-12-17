@@ -140,7 +140,7 @@ export class AlbumScene extends Phaser.Scene {
     this.detail?.destroy();
     const c = this.add.container(0, 0).setDepth(600);
     this.detail = c;
-    c.add(this.add.rectangle(W / 2, H / 2, W, H, COLORS.dim, 0.58).setInteractive());
+    c.add(this.add.rectangle(W / 2, H / 2, W + 1400, H + 800, COLORS.dim, 0.58).setInteractive());
     const panel = this.add.graphics();
     panel.fillStyle(COLORS.cream, 1);
     panel.fillRoundedRect(260, 140, 760, 520, 32);

@@ -3,7 +3,7 @@ import { COLORS, H, W } from '../config';
 import { DOMAIN_NAMES, SKILLS, SKILL_MAP, type Domain } from '../data/skills';
 import { playedTodayMs, type SaveStore } from '../core/save';
 import { audio } from '../audio/AudioDirector';
-import { bigButton, label, setWrappedText, toast } from '../ui/widgets';
+import { bigButton, fitViewportCamera, label, setWrappedText, toast } from '../ui/widgets';
 
 /** 家长面板：先过家长门(两位数乘法)，防止孩子误入。 */
 export class ParentScene extends Phaser.Scene {
@@ -25,7 +25,8 @@ export class ParentScene extends Phaser.Scene {
   }
 
   create() {
-    this.add.rectangle(W / 2, H / 2, W, H, 0x263849);
+    fitViewportCamera(this);
+    this.add.rectangle(W / 2, H / 2, W + 1400, H + 800, 0x263849);
     this.buildGate();
     this.reportRoot = this.add.container(0, 0).setVisible(false);
   }

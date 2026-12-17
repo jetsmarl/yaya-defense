@@ -22,7 +22,7 @@ import { pickItem, update as updateSkill } from '../core/adaptive';
 import { dueIds, graduated, schedule } from '../core/srs';
 import { audio } from '../audio/AudioDirector';
 import { QuizOverlay } from '../quiz/QuizOverlay';
-import { bigButton, emojiText, label, toast } from '../ui/widgets';
+import { bigButton, emojiText, fitViewportCamera, label, toast } from '../ui/widgets';
 import { bus } from '../core/bus';
 
 interface Plant {
@@ -188,6 +188,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   create() {
+    fitViewportCamera(this);
     this.drawBackdrop();
     this.drawLawn();
     this.initMowers();
@@ -219,21 +220,21 @@ export class BattleScene extends Phaser.Scene {
     const topCol = night ? 0x1e2c4a : roof ? 0xff9f68 : pool ? 0x4cc9f0 : 0x69bfff;
     const botCol = night ? 0x334770 : roof ? 0xffd194 : pool ? 0xb4ebff : 0xc2ebff;
     g.fillGradientStyle(topCol, topCol, botCol, botCol, 1);
-    g.fillRect(0, 0, W, GRID.backY + 40);
+    g.fillRect(-700, -400, W + 1400, GRID.backY + 440);
 
     if (night) {
-      // 弯月与星点
+      // 弯月与星点（含超宽屏延展区）
       g.fillStyle(0xffeaa7, 1);
       g.fillCircle(1040, 84, 34);
       g.fillStyle(0x233354, 1);
       g.fillCircle(1054, 78, 30);
       g.fillStyle(0xfff8d6, 0.9);
-      for (let i = 0; i < 24; i++) {
-        g.fillCircle(50 + ((i * 143) % (W - 100)), 22 + ((i * 67) % 126), 1.8 + (i % 3) * 0.7);
+      for (let i = 0; i < 36; i++) {
+        g.fillCircle(-360 + ((i * 173) % (W + 720)), 22 + ((i * 67) % 126), 1.8 + (i % 3) * 0.7);
       }
     } else {
-      // 白云（不把暖阳压在左上阳光牌背后露半边圆）
-      for (const cl of [{ x: 260, y: 146 }, { x: 650, y: 134 }, { x: 1030, y: 148 }]) {
+      // 白云（向左右超宽屏延展）
+      for (const cl of [{ x: -160, y: 138 }, { x: 260, y: 146 }, { x: 650, y: 134 }, { x: 1030, y: 148 }, { x: 1420, y: 136 }]) {
         g.fillStyle(0xffffff, 0.8);
         g.fillCircle(cl.x, cl.y, 22);
         g.fillCircle(cl.x - 20, cl.y + 5, 16);
@@ -243,22 +244,24 @@ export class BattleScene extends Phaser.Scene {
 
     // 远景绿坡
     g.fillStyle(night ? 0x26444a : roof ? 0x8db56c : 0x7bd363, 1);
+    g.fillEllipse(-280, GRID.backY + 18, 720, 120);
     g.fillEllipse(280, GRID.backY + 18, 660, 110);
     g.fillEllipse(980, GRID.backY + 18, 720, 110);
+    g.fillEllipse(1540, GRID.backY + 18, 720, 120);
 
-    // 底部大草地
+    // 底部大草地（覆盖 20:9 手机及 4:3 平板全视口）
     g.fillStyle(night ? 0x26403c : pool ? 0x5dc488 : 0x62ba46, 1);
-    g.fillRect(0, GRID.backY + 14, W, H - GRID.backY - 14);
+    g.fillRect(-700, GRID.backY + 14, W + 1400, H - GRID.backY + 500);
 
     // 泳池水波饰带 / 白色小栅栏
     if (pool) {
       g.fillStyle(0x4aa8e0, 0.45);
-      g.fillRoundedRect(140, H - 110, W - 280, 68, 28);
+      g.fillRoundedRect(-400, H - 110, W + 800, 68, 28);
     }
     const fenceCol = night ? 0x9eb3c7 : 0xfff8e7;
     g.fillStyle(fenceCol, 0.92);
-    g.fillRect(160, GRID.backY - 14, W - 220, 6);
-    for (let fx = 180; fx < W - 70; fx += 44) {
+    g.fillRect(-700, GRID.backY - 14, W + 1400, 6);
+    for (let fx = -660; fx < W + 660; fx += 44) {
       g.fillRoundedRect(fx, GRID.backY - 26, 12, 28, 4);
     }
   }
@@ -304,6 +307,13 @@ export class BattleScene extends Phaser.Scene {
         g.lineTo(q.tr.x, q.tr.y);
         g.strokePath();
       }
+    }
+
+    // 小屋左侧延伸灌木小花带，宽屏手机不露空白边缘
+    g.fillStyle(night ? 0x1e4a38 : 0x4ca83c, 1);
+    for (let bx = -20; bx >= -420; bx -= 58) {
+      g.fillCircle(bx, yBottom - 16, 36);
+      g.fillCircle(bx - 22, yBottom - 40, 28);
     }
 
     // 左侧温润童话小屋（矮胖圆润比例，给小铲车留足车位）
@@ -719,7 +729,7 @@ export class BattleScene extends Phaser.Scene {
     const modal = this.add.container(0, 0).setDepth(700);
     this.pickerModal = modal;
 
-    modal.add(this.add.rectangle(W / 2, H / 2, W, H, COLORS.dim, 0.58).setInteractive());
+    modal.add(this.add.rectangle(W / 2, H / 2, W + 1400, H + 800, COLORS.dim, 0.58).setInteractive());
     const box = this.add.graphics();
     box.fillStyle(COLORS.cream, 1);
     box.fillRoundedRect(120, 64, 1040, 672, 30);
@@ -1032,7 +1042,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private knowledgeBurst() {
-    const flash = this.add.rectangle(W / 2, H / 2, W, H, 0xfff3b0, 0.5).setDepth(420);
+    const flash = this.add.rectangle(W / 2, H / 2, W + 1400, H + 800, 0xfff3b0, 0.5).setDepth(420);
     this.tweens.add({ targets: flash, alpha: 0, duration: 750, onComplete: () => flash.destroy() });
 
     // 8 秒植物狂暴加速
@@ -1166,7 +1176,8 @@ export class BattleScene extends Phaser.Scene {
       if (this.ended) return;
       const def = zombieById(id);
       const y = cellCenter(0, row).y;
-      const x = atX ?? W + 40 + this.rng.int(0, 120);
+      const viewRight = (W + this.cameras.main.width) / 2;
+      const x = atX ?? Math.max(W + 40, viewRight + 30) + this.rng.int(0, 90);
       const sprite = addArt(this, x, y, zombieKey(def.id)).setScale(zombieScale(row)).setDepth(rowDepth(row) + 2);
       const bar = this.add.graphics().setDepth(rowDepth(row) + 3).setPosition(x, y - 54);
       const z: Zombie = {
@@ -1650,7 +1661,7 @@ export class BattleScene extends Phaser.Scene {
     }
     this.tweens.add({
       targets: mower.sprite,
-      x: W + 90,
+      x: (W + this.cameras.main.width) / 2 + 120,
       duration: 750,
       ease: 'Cubic.in',
       onComplete: () => mower.sprite.destroy(),
@@ -1724,7 +1735,7 @@ export class BattleScene extends Phaser.Scene {
     this.paused = !this.paused;
     if (!this.paused) { this.children.getByName('pausePanel')?.destroy(); return; }
     const panel = this.add.container(0, 0).setDepth(800).setName('pausePanel');
-    panel.add(this.add.rectangle(W / 2, H / 2, W, H, COLORS.dim, 0.6).setInteractive());
+    panel.add(this.add.rectangle(W / 2, H / 2, W + 1400, H + 800, COLORS.dim, 0.6).setInteractive());
     const box = this.add.graphics();
     box.fillStyle(COLORS.cream, 1);
     box.fillRoundedRect(340, 210, 600, 340, 30);
