@@ -90,7 +90,13 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - uses: android-actions/setup-android@v3
+      - name: 准备 Android SDK (跳过已废弃 tools 包)
+        run: |
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
 
       - uses: gradle/actions/setup-gradle@v4
 
@@ -135,11 +141,6 @@ jobs:
         run: |
           pnpm exec cap add android
           pnpm exec cap sync android
-
-      - name: 安装对应 Android SDK
-        run: |
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null || true
 
       - name: 打补丁(横屏 / 常亮 / 离线 / 签名)
         run: pnpm patch:android

@@ -47,7 +47,7 @@ def manifest(s: str) -> str:
     if "android:screenOrientation" not in s:
         s = s.replace(
             "<activity",
-            '<activity\n            android:screenOrientation="sensorLandscape"\n            android:keepScreenOn="true"',
+            '<activity\n            android:screenOrientation="sensorLandscape"',
             1,
         )
     if os.environ.get("STRIP_INTERNET", "true").lower() != "false":
@@ -76,6 +76,7 @@ def main_activity_java(s: str) -> str:
         return s
     imports = (
         "import android.os.Bundle;\n"
+        "import android.view.WindowManager;\n"
         "import androidx.core.view.WindowCompat;\n"
         "import androidx.core.view.WindowInsetsCompat;\n"
         "import androidx.core.view.WindowInsetsControllerCompat;\n"
@@ -90,6 +91,7 @@ def main_activity_java(s: str) -> str:
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
     }
 
