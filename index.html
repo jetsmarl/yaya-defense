@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#7ec8f2" />
+    <title>芽芽保卫战</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        background: #7ec8f2;
+        overflow: hidden;
+        overscroll-behavior: none;
+        -webkit-tap-highlight-color: transparent;
+        -webkit-user-select: none;
+        user-select: none;
+        touch-action: none;
+      }
+      #app {
+        width: 100%;
+        height: 100%;
+        box-sizing: border-box;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      }
+      canvas {
+        display: block;
+        touch-action: none;
+      }
+      #rotate-tip {
+        display: none;
+      }
+      @media (orientation: portrait) {
+        #rotate-tip {
+          position: fixed;
+          inset: 0;
+          z-index: 9999;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          gap: 14px;
+          padding: 24px;
+          background: rgba(126, 200, 242, 0.96);
+          color: #3a2d1f;
+          font: 700 22px/1.5 -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+          text-align: center;
+        }
+        #rotate-tip .ico {
+          font-size: 54px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="rotate-tip">
+      <div class="ico">📱🔄</div>
+      <div>请把手机横过来玩《芽芽保卫战》哦！</div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

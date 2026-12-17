@@ -1,0 +1,178 @@
+name: Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ══════════ 1. 内容 + Web 构建 ══════════
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4   # 版本读 package.json 的 packageManager
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: 生成题库与语音原子清单
+        run: pnpm gen:items
+
+      - name: 题库校验(内容门禁)
+        run: pnpm audit:items
+
+      - name: 纯逻辑单元测试
+        run: pnpm test
+
+      # TTS 缓存:原子清单没变就不重跑,构建从 8 分钟降到 40 秒
+      - name: 缓存语音
+        id: voice-cache
+        uses: actions/cache@v4
+        with:
+          path: public/assets/voice
+          key: voice-${{ hashFiles('src/data/generated/atoms.json') }}-${{ vars.VOICE || 'zh-CN-XiaoyiNeural' }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 预生成语音 mp3
+        env:
+          AZURE_SPEECH_KEY: ${{ secrets.AZURE_SPEECH_KEY }}
+          AZURE_SPEECH_REGION: ${{ vars.AZURE_SPEECH_REGION }}
+          VOICE: ${{ vars.VOICE || 'zh-CN-XiaoyiNeural' }}
+        run: |
+          if [ -z "$AZURE_SPEECH_KEY" ]; then pip install edge-tts; fi
+          pnpm gen:audio
+
+      - name: 构建 Web
+        run: pnpm build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+          retention-days: 7
+
+  # ══════════ 2. 云端打包 APK ══════════
+  apk:
+    needs: web
+    runs-on: ubuntu-latest
+    env:
+      # secrets 不能直接用在 steps.if 里,先提到 job 级 env
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: dist
+
+      # ── 签名密钥:有 Secrets 就用,没有就生成一次并上传,务必下载保存 ──
+      - name: 准备签名密钥
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          K_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          K_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sign"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/sign/yaya.keystore"
+            echo "使用仓库 Secrets 中的固定密钥"
+          else
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/sign/yaya.keystore" \
+              -storepass yaya123456 -keypass yaya123456 \
+              -alias yaya -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Yaya Defense, O=Family, C=CN"
+            echo "⚠️ 已生成新密钥。请下载 keystore-KEEP-THIS 并存进 Secrets,否则下次更新必须卸载重装(存档会丢)。"
+          fi
+
+      - name: 上传密钥(仅首次,请立刻下载保存)
+        if: env.HAS_KEYSTORE == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: keystore-KEEP-THIS
+          path: ${{ runner.temp }}/sign/yaya.keystore
+          retention-days: 90
+
+      # ── 原生工程在 CI 里生成,仓库永远不含 android/ ──
+      - name: 生成安卓工程
+        run: |
+          pnpm exec cap add android
+          pnpm exec cap sync android
+
+      - name: 安装对应 Android SDK
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" >/dev/null || true
+
+      - name: 打补丁(横屏 / 常亮 / 离线 / 签名)
+        run: pnpm patch:android
+
+      - name: 构建 Release APK
+        working-directory: android
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/sign/yaya.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || 'yaya123456' }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'yaya' }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || 'yaya123456' }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: 收集 APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk \
+             "out/yaya-defense-${{ github.run_number }}.apk"
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yaya-defense-apk
+          path: out/*.apk
+          retention-days: 90
+
+      - name: 打 tag 时发布 Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
+          body: |
+            下载 `yaya-defense-*.apk` 传到安卓手机或平板,点击安装即可（已适配横屏沉浸式全面屏与离线 AI 语音）。
+            同签名覆盖安装,孩子的进度会自动保留。

@@ -1,0 +1,126 @@
+/**
+ * 生成题库 + 语音原子 + UI 引导语离线语音清单。
+ *   src/data/generated/items.json  —— 供 audit 与调试
+ *   src/data/generated/atoms.json  —— 供 AI TTS 预生成
+ * 固定 seed 与确定性排序，保证 CI 缓存精准命中。
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Rng } from '../src/core/rng';
+import { buildBank } from '../src/data/templates';
+import { buildHanziBank } from '../src/data/templates-hanzi';
+import { makeBattleItem } from '../src/data/templates-battle';
+import { EMPTY_SNAPSHOT, type BattleSnapshot } from '../src/core/battle-types';
+import { atomText } from '../src/data/atoms';
+import { battleAtomText } from '../src/data/atoms-battle';
+import { CHAPTER_NAMES, LEVELS } from '../src/data/levels';
+import { PLANTS, PLANT_ORDER } from '../src/data/plants';
+import { SKIN_CATALOG } from '../src/ui/widgets';
+import type { Item, Voice } from '../src/core/types';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const outDir = resolve(root, 'src/data/generated');
+mkdirSync(outDir, { recursive: true });
+
+const SEED = 20260901; // 幼升小目标学期
+const bank = [
+  ...buildBank(new Rng(SEED), 12),
+  ...buildHanziBank(new Rng(SEED), 12),
+];
+
+const SNAPSHOTS: BattleSnapshot[] = [
+  EMPTY_SNAPSHOT,
+  {
+    ...EMPTY_SNAPSHOT, plantsAlive: 5, plantsByType: { peasprout: 3, sunbean: 2 }, zombiesAlive: 4,
+    zombiesByType: { basic: 3, cone: 1 }, zombiesKilled: 7, killedByPlant: { peasprout: 5, icebean: 2 },
+    plantsEaten: 2, sunBank: 175, wave: 2,
+  },
+  {
+    ...EMPTY_SNAPSHOT, zombiesAlive: 6, zombiesByType: { bucket: 2, football: 4 }, zombiesKilled: 30,
+    killedByPlant: { gatlingpea: 30 }, plantsAlive: 20, plantsByType: { stonewall: 12, tallnut: 8 },
+    plantsEaten: 9, sunBank: 420, wave: 3, heroZombie: 'bucket',
+  },
+];
+const battleRng = new Rng(SEED);
+const battleSeen = new Map<string, Item>();
+const implemented = (await import('../src/data/skills')).SKILLS.filter((x) => x.implemented).map((x) => x.id);
+for (const snap of SNAPSHOTS) {
+  for (let i = 0; i < 200; i++) {
+    const it = makeBattleItem(battleRng, implemented, () => snap);
+    if (it && !battleSeen.has(it.id + JSON.stringify(it.stem.text))) {
+      battleSeen.set(it.id + JSON.stringify(it.stem.text), it);
+    }
+  }
+}
+bank.push(...battleSeen.values());
+
+function collect(v: Voice | undefined, into: Set<string>) {
+  v?.atoms?.forEach((a) => into.add(a));
+}
+
+const atoms = new Set<string>();
+for (const it of bank as Item[]) {
+  collect(it.stem, atoms);
+  collect(it.hint, atoms);
+  collect(it.explain, atoms);
+  it.options.forEach((o) => collect(o.voice, atoms));
+}
+
+const missing = [...atoms].filter((a) => atomText(a) === null && battleAtomText(a) === null);
+if (missing.length) {
+  console.error('❌ 以下语音原子在 atoms.ts 里没有文本:');
+  missing.forEach((a) => console.error('   ' + a));
+  process.exit(1);
+}
+
+const atomEntries = [...atoms].sort().map((id) => ({ id, text: (atomText(id) ?? battleAtomText(id))! }));
+
+// 高频界面引导语 / 鼓励语 / 关卡名 / 植物种下提示，一并纳入离线 AI 语音
+const uiPhrases = new Set<string>([
+  '记住它们',
+  '太棒了',
+  '太棒了！',
+  '答对啦！',
+  '你学会了！',
+  '欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩',
+  '芽芽和你一起守草坪！',
+  '答对题目就能收好多阳光！',
+  '拿三颗星可以开盲盒换装哦！',
+  '我们来参加入学小闯关，答对就有小星星',
+  '数学过关啦，接下来玩识字写字',
+  '识字写字过关啦，接下来玩思维专注',
+  '数学、识字和思维定好啦！拼音有点难，你可以先跳过，也可以挑战一下',
+  '闯关完成，去守草坪吧',
+  '点一株植物可以铲掉并拿回一半阳光',
+  '把植物拖到草坪上，点右下角的书回答问题就能收很多阳光',
+  '先点一下左上角的阳光豆',
+  '再点发光的草坪把它种下去',
+  '做得好！现在点右下角的书回答问题，赚好多阳光',
+  '最后一波来啦!',
+  ...CHAPTER_NAMES,
+  ...LEVELS.flatMap((lv) => [lv.name, `准备保卫${lv.name}，点绿色按钮出发`]),
+  ...PLANT_ORDER.map((id) => `${PLANTS[id].name},点一块草坪种下去`),
+  ...SKIN_CATALOG.flatMap((sk) => [`恭喜获得${sk.name}`, `小芽芽戴上${sk.name}啦`, `戴上${sk.name}真好看`]),
+]);
+
+function hashId(text: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `ui_${(h >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+const uiEntries = [...uiPhrases]
+  .sort()
+  .map((text) => ({ id: hashId(text), text }));
+
+const combined = [...atomEntries, ...uiEntries];
+
+writeFileSync(resolve(outDir, 'items.json'), JSON.stringify(bank, null, 2));
+writeFileSync(resolve(outDir, 'atoms.json'), JSON.stringify(combined, null, 2));
+
+console.log(`✅ 题库 ${bank.length} 道(含战场采样 ${battleSeen.size} 道),覆盖 ${new Set(bank.map((i) => i.skill)).size} 个知识点`);
+console.log(`✅ 语音条目 ${combined.length} 条(原子 ${atomEntries.length} + 界面 ${uiEntries.length}) → atoms.json`);

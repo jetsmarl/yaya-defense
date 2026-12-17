@@ -1,0 +1,31 @@
+{
+  "name": "yaya-defense",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@12.11.2",
+  "description": "芽芽保卫战 — 幼升小知识塔防(安卓平板 / GitHub 云打包)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "gen:items": "tsx tools/gen-items.ts",
+    "gen:audio": "python3 tools/tts.py",
+    "patch:android": "python3 tools/patch-android.py",
+    "audit:items": "tsx tools/audit-items.ts",
+    "cap:sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.0.0"
+  }
+}

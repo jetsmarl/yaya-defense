@@ -1,0 +1,15 @@
+node_modules/
+dist/
+android/
+ios/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+src/data/generated/
+public/assets/voice/
+public/assets/fonts/
+*.keystore
+*.jks
+keystore.properties
