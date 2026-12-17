@@ -57,6 +57,9 @@ export interface Option {
   animal?: string;
   /** 植物 / 僵尸贴图 id */
   art?: string;
+  /** 程序化绘制的彩色几何图形 */
+  shape?: ShapeKind;
+  color?: number;
 }
 
 export interface Item {

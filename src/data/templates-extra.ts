@@ -2,14 +2,14 @@ import type { Level, Option, ShapeKind, Visual } from '../core/types';
 import type { Template } from './templates';
 import { ANIMAL_NAMES } from '../art/animals';
 
-const SHAPES: { kind: ShapeKind; name: string; atom: string; color: number }[] = [
-  { kind: 'circle', name: '圆形', atom: 'shape_circle', color: 0xff7aa2 },
-  { kind: 'square', name: '正方形', atom: 'shape_square', color: 0x4aa8e0 },
-  { kind: 'triangle', name: '三角形', atom: 'shape_triangle', color: 0xffb703 },
-  { kind: 'rect', name: '长方形', atom: 'shape_rect', color: 0x58c242 },
-  { kind: 'star', name: '五角星', atom: 'shape_star', color: 0xff9b42 },
-  { kind: 'diamond', name: '菱形', atom: 'shape_diamond', color: 0x9b72e8 },
-  { kind: 'oval', name: '椭圆形', atom: 'shape_oval', color: 0x48cae4 },
+const SHAPES: { kind: ShapeKind; name: string; atom: string; color: number; obj: string }[] = [
+  { kind: 'circle', name: '圆形', atom: 'shape_circle', color: 0xff7aa2, obj: '⚽' },
+  { kind: 'square', name: '正方形', atom: 'shape_square', color: 0x4aa8e0, obj: '🎁' },
+  { kind: 'triangle', name: '三角形', atom: 'shape_triangle', color: 0xffb703, obj: '🍕' },
+  { kind: 'rect', name: '长方形', atom: 'shape_rect', color: 0x58c242, obj: '📕' },
+  { kind: 'star', name: '五角星', atom: 'shape_star', color: 0xff9b42, obj: '⭐' },
+  { kind: 'oval', name: '椭圆形', atom: 'shape_oval', color: 0x48cae4, obj: '🥚' },
+  { kind: 'diamond', name: '菱形', atom: 'shape_diamond', color: 0x9b72e8, obj: '🪁' },
 ];
 
 const PATTERN_ANIMALS = ['cat', 'dog', 'rabbit', 'chick', 'panda', 'frog', 'duck'] as const;
@@ -28,29 +28,30 @@ const PICTO_LINKS: [string, string, string][] = [
 const LEVELS: Level[] = [1, 2, 3, 4, 5, 6];
 
 export const EXTRA_TEMPLATES: Template[] = [
-  // ══════════ 图形认知 (math.shape) ══════════
+  // ══════════ 图形认知 (math.shape，全程零识字：听音点图形 + 形状实物连线) ══════════
   ...LEVELS.map((lv): Template => ({
     skill: 'math.shape',
     level: lv,
     gen: (rng, seq) => {
-      const pool = lv <= 2 ? SHAPES.slice(0, 4) : SHAPES;
-      // 偶发连线配对题，丰富互动形式
-      if (lv >= 2 && seq % 3 === 1) {
-        const pairCount = lv <= 3 ? 2 : 3;
+      const poolCount = lv === 1 ? 3 : lv === 2 ? 4 : lv === 3 ? 5 : lv === 4 ? 6 : 7;
+      const pool = SHAPES.slice(0, poolCount);
+      // L3 起穿插「图形 ↔ 生活中的物品」连线题（无需认字）
+      if (lv >= 3 && seq % 3 === 1) {
+        const pairCount = lv <= 4 ? 2 : 3;
         const picked = rng.sample(pool, pairCount);
         const left = picked.map((s) => ({ id: s.kind, shape: s.kind, color: s.color }));
         const right = rng.shuffle(picked).map((s) => ({
-          id: s.kind, text: s.name, voice: { atoms: [s.atom], text: s.name },
+          id: s.kind, emoji: s.obj, voice: { atoms: [s.atom], text: s.name },
         }));
         return {
           kind: 'link',
-          stem: { atoms: ['q_link_pair'], text: '把图形和名字连起来' },
+          stem: { atoms: ['q_find_shape_obj'], text: '把形状一样的好朋友连起来' },
           visual: { kind: 'link', left } as Visual,
           options: right,
           answer: left.map((l) => l.id),
-          hint: { atoms: ['hint_link'], text: '先点左边的图形，再点右边对应的名字' },
+          hint: { atoms: ['hint_link'], text: '先点左边的图形，再点右边长得很像的东西' },
           explain: { atoms: ['explain_link'], text: '每对好朋友都连好啦' },
-          distractorTags: ['图形名称混淆'],
+          distractorTags: ['图形与实物配对'],
         };
       }
 
@@ -59,18 +60,18 @@ export const EXTRA_TEMPLATES: Template[] = [
       const others = rng.sample(pool.filter((s) => s.kind !== target.kind), optCount - 1);
       const options: Option[] = rng.shuffle([target, ...others]).map((s) => ({
         id: s.kind,
-        text: s.name,
+        shape: s.kind,
+        color: s.color,
         voice: { atoms: [s.atom], text: s.name },
       }));
       return {
         kind: 'choice',
-        stem: { atoms: ['q_what_shape'], text: '这是什么图形？' },
-        visual: { kind: 'shape', shape: target.kind, color: target.color },
+        stem: { atoms: ['q_find_shape', target.atom], text: `听一听，找出「${target.name}」` },
         options,
         answer: target.kind,
-        hint: { atoms: ['hint_shape'], text: '数一数有几条边、几个角' },
-        explain: { atoms: ['this_is', target.atom], text: `这是${target.name}` },
-        distractorTags: ['正方形与长方形混淆', '形状名称混淆'],
+        hint: { atoms: ['hint_shape'], text: '数一数有几条边、几个尖尖的角' },
+        explain: { atoms: ['this_is', target.atom], text: `这个就是${target.name}` },
+        distractorTags: ['正方形与长方形混淆', '形状认知混淆'],
       };
     },
   })),
@@ -131,7 +132,7 @@ export const EXTRA_TEMPLATES: Template[] = [
       const isPlusOne = lv >= 5;
       const minute = isHalf ? 30 : 0;
       const ansHour = isPlusOne ? ((hour % 12) + 1) : hour;
-      const labelFor = (h: number, half: boolean) => (half ? `${h}点半` : `${h}点`);
+      const labelFor = (h: number, half: boolean) => (half ? `${h}:30` : `${h}:00`);
       const atomsFor = (h: number, half: boolean) => [`n_${h}`, half ? 'time_half' : 'time_oclock'];
 
       const wrongHours = new Set<number>([ansHour]);

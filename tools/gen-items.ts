@@ -13,9 +13,10 @@ import { buildHanziBank } from '../src/data/templates-hanzi';
 import { makeBattleItem } from '../src/data/templates-battle';
 import { EMPTY_SNAPSHOT, type BattleSnapshot } from '../src/core/battle-types';
 import { atomText } from '../src/data/atoms';
-import { battleAtomText } from '../src/data/atoms-battle';
+import { ATOMS_BATTLE, battleAtomText, plantAtom, zombieAtom } from '../src/data/atoms-battle';
 import { CHAPTER_NAMES, LEVELS } from '../src/data/levels';
 import { PLANTS, PLANT_ORDER } from '../src/data/plants';
+import { ZOMBIE_ORDER } from '../src/data/zombies';
 import type { Item, Voice } from '../src/core/types';
 
 const SKIN_NAMES = ['魔术帽', '酷墨镜', '小皇冠', '蝴蝶结', '太阳帽', '小彩虹', '樱花发卡', '星星发箍'];
@@ -66,6 +67,20 @@ for (const it of bank as Item[]) {
   collect(it.hint, atoms);
   collect(it.explain, atoms);
   it.options.forEach((o) => collect(o.voice, atoms));
+}
+
+// 补全运行时动态题 / 实物点数 / 植物僵尸名涉及的全部原子，杜绝静默缺音
+for (let n = 0; n <= 45; n++) atoms.add(`n_${n}`);
+for (let n = 50; n <= 200; n += 5) atoms.add(`n_${n}`);
+for (let n = 225; n <= 500; n += 25) atoms.add(`n_${n}`);
+for (const pid of PLANT_ORDER) atoms.add(plantAtom(pid));
+for (const zid of ZOMBIE_ORDER) atoms.add(zombieAtom(zid));
+for (const bKey of Object.keys(ATOMS_BATTLE)) atoms.add(bKey);
+for (const extraAtom of [
+  'q_find_shape', 'q_find_shape_obj',
+  'shape_circle', 'shape_square', 'shape_rect', 'shape_triangle', 'shape_star', 'shape_diamond', 'shape_oval',
+]) {
+  atoms.add(extraAtom);
 }
 
 const missing = [...atoms].filter((a) => atomText(a) === null && battleAtomText(a) === null);

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GRID, cellAt, cellCenter, colX, rowCenterY, rowDepth, rowScale, rowTop,
+  GRID, QUIZ_TIME_SCALE, cellAt, cellCenter, colX, rowCenterY, rowDepth, rowScale, rowTop,
 } from '../src/config';
+import { getCachedStaticBank } from '../src/data/bank-cache';
+import { atomText } from '../src/data/atoms';
+import { battleAtomText } from '../src/data/atoms-battle';
 import { PLANTS, PLANT_ORDER, isUnlocked, type PlantId } from '../src/data/plants';
 import { ZOMBIES, ZOMBIE_ORDER, zombieById } from '../src/data/zombies';
 import { LEVELS } from '../src/data/levels';
@@ -221,6 +224,20 @@ describe('关卡配置', () => {
     const allCovered = new Set(LEVELS.flatMap((l) => l.skills));
     for (const sk of IMPLEMENTED_SKILLS) {
       expect(allCovered.has(sk), `100 关未覆盖知识点 ${sk}`).toBe(true);
+    }
+  });
+
+  it('答题时战场完全静止，题库原子 100% 完整且图形题无需认字', () => {
+    expect(QUIZ_TIME_SCALE).toBe(0);
+    const bank = getCachedStaticBank();
+    for (const it of bank) {
+      for (const a of it.stem.atoms ?? []) {
+        const ok = atomText(a) !== null || battleAtomText(a) !== null;
+        expect(ok, `${it.id} 缺少题干语音原子 ${a}`).toBe(true);
+      }
+      if (it.skill === 'math.shape' && it.kind === 'choice') {
+        expect(it.options.every((o) => Boolean(o.shape)), `${it.id} 图形题选项必须直接画图形`).toBe(true);
+      }
     }
   });
 });

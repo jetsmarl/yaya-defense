@@ -65,13 +65,17 @@ const CONFUSE: Record<string, string[]> = {
 };
 
 export const TEMPLATES: Template[] = [
-  // ══════════ 点数与基数 ══════════
-  ...([1, 2, 3] as Level[]).map((lv): Template => ({
+  // ══════════ 点数与基数 (L1-L5 循序从 1-5 过渡到 11-20) ══════════
+  ...([1, 2, 3, 4, 5] as Level[]).map((lv): Template => ({
     skill: 'math.count',
     level: lv,
     gen: (rng) => {
-      const n = lv === 1 ? rng.int(1, 5) : lv === 2 ? rng.int(6, 10) : rng.int(11, 20);
-      const count = lv === 1 ? 2 : lv === 2 ? 3 : 4;
+      const n = lv === 1 ? rng.int(1, 5)
+        : lv === 2 ? rng.int(4, 8)
+          : lv === 3 ? rng.int(6, 10)
+            : lv === 4 ? rng.int(11, 15)
+              : rng.int(11, 20);
+      const count = lv === 1 ? 2 : lv <= 3 ? 3 : 4;
       return {
         kind: 'choice',
         stem: { atoms: ['q_how_many'], text: '一共有几个?' },
@@ -99,8 +103,8 @@ export const TEMPLATES: Template[] = [
           stem: { atoms: ['q_which_more'], text: '哪一边的小动物多?' },
           visual: { kind: 'animals', groups: [{ animal: pickAnimal(rng), n: leftBig ? big : small }, { animal: 'cat', n: leftBig ? small : big }], countable: true },
           options: [
-            { id: 'left', text: '左边', voice: { atoms: ['w_left'], text: '左边' } },
-            { id: 'right', text: '右边', voice: { atoms: ['w_right'], text: '右边' } },
+            { id: 'left', text: '⬅️ 左边', voice: { atoms: ['w_left'], text: '左边' } },
+            { id: 'right', text: '➡️ 右边', voice: { atoms: ['w_right'], text: '右边' } },
           ],
           answer: leftBig ? 'left' : 'right',
           hint: { atoms: ['hint_count_both'], text: '两边都数一数,再比一比' },
@@ -142,7 +146,7 @@ export const TEMPLATES: Template[] = [
       else if (lv === 4) { a = 10; b = rng.int(1, 9); }
       else { a = rng.int(6, 9); b = rng.int(11 - a, 9); } // 保证进位
       const sum = a + b;
-      const visualStage = lv <= 2;
+      const visualStage = lv <= 3;
       return {
         kind: 'choice',
         stem: visualStage
@@ -175,7 +179,7 @@ export const TEMPLATES: Template[] = [
       else if (lv === 4) { a = rng.int(11, 19); b = rng.int(1, 9); }
       else { a = rng.int(11, 18); b = rng.int(a - 9, 9); } // 保证退位
       const diff = a - b;
-      const visualStage = lv <= 2;
+      const visualStage = lv <= 3;
       return {
         kind: 'choice',
         stem: visualStage
@@ -297,7 +301,7 @@ export const TEMPLATES: Template[] = [
       const [char, pic] = rng.pick(pool);
       const n = lv === 1 ? 2 : lv === 2 ? 3 : 4;
       const otherRows = rng.sample(pool.filter((p) => p[0] !== char), n - 1);
-      const reverse = lv === 3 && rng.bool();
+      const reverse = lv === 1 || (lv >= 2 && rng.bool());
       return {
         kind: 'choice',
         stem: reverse

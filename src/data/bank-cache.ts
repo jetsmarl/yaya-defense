@@ -13,7 +13,7 @@ export function getCachedStaticBank(): Item[] {
   if (!cachedBank) {
     const rng = new Rng(20260901);
     cachedBank = [
-      ...buildBank(rng, 10),
+      ...buildBank(rng, 12),
       ...buildHanziBank(rng, 12),
     ];
   }

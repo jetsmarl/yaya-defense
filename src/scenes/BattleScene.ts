@@ -22,7 +22,7 @@ import { pickItem, update as updateSkill } from '../core/adaptive';
 import { dueIds, graduated, schedule } from '../core/srs';
 import { audio } from '../audio/AudioDirector';
 import { QuizOverlay } from '../quiz/QuizOverlay';
-import { bigButton, emojiText, fitViewportCamera, label, toast } from '../ui/widgets';
+import { bigButton, emojiText, fitViewportCamera, label, toast, viewportRect } from '../ui/widgets';
 import { bus } from '../core/bus';
 
 interface Plant {
@@ -127,6 +127,10 @@ export class BattleScene extends Phaser.Scene {
   private pickerModal: Phaser.GameObjects.Container | null = null;
   private tutContainer: Phaser.GameObjects.Container | null = null;
   private tutStep = 0;
+  private sunTarget = { x: 100, y: 44 };
+  private waveTrackLeft = 261;
+  private waveTrackW = 250;
+  private quizBtnPos = { x: 1152, y: 722 };
 
   private playMs = 0;
   private eyeMs = 0;
@@ -391,66 +395,75 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private drawHud() {
-    // ── 1. 左侧独立大阳光牌 (x=26..174, y=14..110, 中心 x=100) ──
+    const vp = viewportRect(this);
+    const xMin = vp.left + vp.safeX;
+    const xMax = vp.right - vp.safeX;
+
+    // ── 1. 左上独立大阳光牌（贴合屏幕左边安全区） ──
     const sunPanel = this.add.graphics().setDepth(450);
     sunPanel.fillStyle(0x000000, 0.16);
-    sunPanel.fillRoundedRect(28, 18, 148, 96, 22);
+    sunPanel.fillRoundedRect(xMin + 2, 18, 148, 96, 22);
     sunPanel.fillStyle(COLORS.cream, 1);
-    sunPanel.fillRoundedRect(26, 14, 148, 96, 22);
+    sunPanel.fillRoundedRect(xMin, 14, 148, 96, 22);
     sunPanel.lineStyle(4, COLORS.sun, 1);
-    sunPanel.strokeRoundedRect(26, 14, 148, 96, 22);
+    sunPanel.strokeRoundedRect(xMin, 14, 148, 96, 22);
 
-    addArt(this, 100, 44, 'sun').setScale(0.22).setDepth(451);
+    this.sunTarget = { x: xMin + 74, y: 44 };
+    addArt(this, this.sunTarget.x, this.sunTarget.y, 'sun').setScale(0.22).setDepth(451);
 
     sunPanel.fillStyle(0xfff0c2, 1);
-    sunPanel.fillRoundedRect(38, 72, 124, 30, 15);
+    sunPanel.fillRoundedRect(xMin + 12, 72, 124, 30, 15);
     sunPanel.lineStyle(2, 0xf2b705, 0.85);
-    sunPanel.strokeRoundedRect(38, 72, 124, 30, 15);
+    sunPanel.strokeRoundedRect(xMin + 12, 72, 124, 30, 15);
     this.sunText = this.add
-      .text(100, 87, String(this.eco.sun), {
+      .text(xMin + 74, 87, String(this.eco.sun), {
         fontFamily: FONT, fontSize: '25px', fontStyle: 'bold', color: '#9c4e00',
       })
       .setOrigin(0.5)
       .setDepth(452);
 
-    // ── 3. 右侧暂停按钮 (x=1158..1254, y=14..110, 留出手机挖孔安全边距) ──
-    bigButton(this, 1206, 62, 96, 96, '⏸', () => this.togglePause(), {
+    // ── 3. 右侧暂停按钮（贴合屏幕右边安全区） ──
+    bigButton(this, xMax - 48, 62, 96, 96, '⏸', () => this.togglePause(), {
       fontSize: 32, fill: 0xff9b42, radius: 22,
     }).setDepth(452);
 
-    // ── 4. 底部状态条（上移离开手机手势区，避让右下角答题大胶囊） ──
+    // ── 4. 底部状态条（在左边界与右下角答题大胶囊之间全宽居中） ──
     const bHud = this.add.container(0, 0).setDepth(450).setVisible(false);
     this.bottomHud = bHud;
+    const barLeft = Math.max(xMin + 40, W / 2 - 430);
+    const barRight = Math.min(xMax - 224, barLeft + 840);
+    const barW = Math.max(620, barRight - barLeft);
     const barBg = this.add.graphics();
     barBg.fillStyle(0x000000, 0.14);
-    barBg.fillRoundedRect(220, 706, 750, 66, 26);
+    barBg.fillRoundedRect(barLeft + 4, 706, barW, 66, 26);
     barBg.fillStyle(COLORS.cream, 0.96);
-    barBg.fillRoundedRect(216, 702, 750, 66, 26);
+    barBg.fillRoundedRect(barLeft, 702, barW, 66, 26);
     barBg.lineStyle(4, 0xd4b483, 1);
-    barBg.strokeRoundedRect(216, 702, 750, 66, 26);
+    barBg.strokeRoundedRect(barLeft, 702, barW, 66, 26);
     bHud.add(barBg);
 
-    // 波次进度条
-    bHud.add(this.add.rectangle(386, 735, 250, 18, 0xdce7d5));
-    this.waveFill = this.add.rectangle(261, 735, 8, 18, 0x58c242).setOrigin(0, 0.5);
+    this.waveTrackLeft = barLeft + 36;
+    this.waveTrackW = Math.min(300, Math.round(barW * 0.36));
+    bHud.add(this.add.rectangle(this.waveTrackLeft + this.waveTrackW / 2, 735, this.waveTrackW, 18, 0xdce7d5));
+    this.waveFill = this.add.rectangle(this.waveTrackLeft, 735, 8, 18, 0x58c242).setOrigin(0, 0.5);
     bHud.add(this.waveFill);
     const totalW = this.level.waves.length;
     this.level.waves.forEach((_, idx) => {
-      const fx = 261 + ((idx + 1) / totalW) * 250;
+      const fx = this.waveTrackLeft + ((idx + 1) / totalW) * this.waveTrackW;
       bHud.add(emojiText(this, fx, 733, '🚩', 20));
     });
-    this.waveHead = emojiText(this, 265, 734, '🧟', 24);
+    this.waveHead = emojiText(this, this.waveTrackLeft + 4, 734, '🧟', 24);
     bHud.add(this.waveHead);
 
-    // 剩余戴夫小铲车计数
-    bHud.add(addArt(this, 594, 735, MOWER_KEY).setScale(0.24));
-    this.mowerCountText = label(this, 640, 735, `×${this.shields}`, 24, '#9c4e00').setFontStyle('bold');
+    const mowerX = this.waveTrackLeft + this.waveTrackW + 64;
+    bHud.add(addArt(this, mowerX, 735, MOWER_KEY).setScale(0.24));
+    this.mowerCountText = label(this, mowerX + 44, 735, `×${this.shields}`, 24, '#9c4e00').setFontStyle('bold');
     bHud.add(this.mowerCountText);
 
-    // 5 格连击大招能量条
-    bHud.add(label(this, 714, 735, '⚡', 24, '#d97706'));
+    const starStartX = barRight - 38 - (BURST_COMBO - 1) * 34;
+    bHud.add(label(this, starStartX - 36, 735, '⚡', 24, '#d97706'));
     for (let i = 0; i < BURST_COMBO; i++) {
-      const st = emojiText(this, 752 + i * 36, 735, '⭐', 24).setAlpha(0.24);
+      const st = emojiText(this, starStartX + i * 34, 735, '⭐', 24).setAlpha(0.24);
       this.burstStars.push(st);
       bHud.add(st);
     }
@@ -459,16 +472,24 @@ export class BattleScene extends Phaser.Scene {
   private drawSeedBar() {
     this.cardsLayer.removeAll(true);
     this.cards.clear();
+    const vp = viewportRect(this);
+    const xMin = vp.left + vp.safeX;
+    const xMax = vp.right - vp.safeX;
     const usable = this.deck.filter((p) => PLANTS[p]).slice(0, 8);
     const n = Math.max(1, usable.length);
-    const trayCx = 611;
-    const cardW = n <= 5 ? 116 : n === 6 ? 110 : n === 7 ? 102 : 94;
+    const trayMinLeft = xMin + 166;
+    const trayMaxRight = xMax - 224;
+    const maxTrayW = Math.max(760, trayMaxRight - trayMinLeft);
+    const trayCx = (trayMinLeft + trayMaxRight) / 2;
+
+    const maxCardW = n <= 5 ? 122 : Math.floor((maxTrayW - 36 - (n - 1) * 10) / n);
+    const cardW = Phaser.Math.Clamp(maxCardW, 92, 122);
     const cardH = 84;
-    const gap = n <= 5 ? 14 : n === 6 ? 12 : 8;
+    const gap = n <= 5 ? 14 : maxTrayW > 1000 ? 14 : 9;
     const totalSpan = n * cardW + (n - 1) * gap;
-    const trayW = Math.min(838, totalSpan + 32);
+    const trayW = Math.min(maxTrayW, totalSpan + 32);
     const trayX = Math.round(trayCx - trayW / 2);
-    const iconScale = n <= 5 ? 0.31 : n === 6 ? 0.29 : 0.26;
+    const iconScale = cardW >= 112 ? 0.31 : cardW >= 102 ? 0.29 : 0.26;
 
     // ── 2. 动态贴合卡片数量的居中木质托盘（不再浪费大片空棕框） ──
     const tray = this.add.graphics();
@@ -568,7 +589,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private drawShovel() {
-    const x = 1096;
+    const vp = viewportRect(this);
+    const x = vp.right - vp.safeX - 158;
     const y = 62;
     const c = this.add.container(x, y).setDepth(452);
 
@@ -605,7 +627,11 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private drawBook() {
-    const c = this.add.container(1152, 722).setDepth(460);
+    const vp = viewportRect(this);
+    const bx = vp.right - vp.safeX - 98;
+    const by = 722;
+    this.quizBtnPos = { x: bx, y: by };
+    const c = this.add.container(bx, by).setDepth(460);
     const g = this.add.graphics();
     g.fillStyle(0x000000, 0.2);
     g.fillRoundedRect(-96, -42, 196, 92, 28);
@@ -698,26 +724,33 @@ export class BattleScene extends Phaser.Scene {
   // ══════════ 战前准备栏 & 换植物弹窗 ══════════
   private showReadyBar() {
     this.readyBar?.destroy();
+    const vp = viewportRect(this);
+    const xMin = vp.left + vp.safeX;
+    const xMax = vp.right - vp.safeX;
     const bar = this.add.container(0, 0).setDepth(520);
     this.readyBar = bar;
 
+    const barLeft = Math.max(xMin + 30, W / 2 - 440);
+    const barRight = Math.min(xMax - 220, barLeft + 840);
+    const barW = Math.max(660, barRight - barLeft);
+
     const bg = this.add.graphics();
     bg.fillStyle(0x000000, 0.16);
-    bg.fillRoundedRect(202, 678, 772, 96, 28);
+    bg.fillRoundedRect(barLeft + 6, 678, barW, 96, 28);
     bg.fillStyle(COLORS.cream, 0.98);
-    bg.fillRoundedRect(196, 672, 772, 96, 28);
+    bg.fillRoundedRect(barLeft, 672, barW, 96, 28);
     bg.lineStyle(5, COLORS.sun, 1);
-    bg.strokeRoundedRect(196, 672, 772, 96, 28);
+    bg.strokeRoundedRect(barLeft, 672, barW, 96, 28);
     bar.add(bg);
 
-    bar.add(label(this, 342, 704, this.level.name, 24, '#3a2d1f').setFontStyle('bold'));
-    bar.add(label(this, 342, 740, '已配好推荐植物，点出发！', 18, '#5a7a42'));
+    bar.add(label(this, barLeft + 148, 704, this.level.name, 24, '#3a2d1f').setFontStyle('bold'));
+    bar.add(label(this, barLeft + 148, 740, '已配好推荐植物，点出发！', 18, '#5a7a42'));
 
-    bar.add(bigButton(this, 588, 720, 184, 80, '🌱 换植物', () => {
+    bar.add(bigButton(this, barRight - 368, 720, 184, 80, '🌱 换植物', () => {
       this.openDeckPicker();
     }, { fill: 0xff9b42, fontSize: 24 }));
 
-    bar.add(bigButton(this, 824, 720, 244, 80, '▶ 出发保卫！', () => {
+    bar.add(bigButton(this, barRight - 134, 720, 244, 80, '▶ 出发保卫！', () => {
       this.startBattle();
     }, { fill: 0x58c242, fontSize: 28 }));
 
@@ -863,15 +896,17 @@ export class BattleScene extends Phaser.Scene {
     if (this.tutStep !== 2 || !this.tutContainer) return;
     this.tutStep = 3;
     this.tutContainer.removeAll(true);
-    const finger = emojiText(this, 1152, 636, '👇', 54);
-    const tip = label(this, 1044, 592, '点这里答题收阳光！', 24, '#3a2d1f').setFontStyle('bold');
+    const qx = this.quizBtnPos.x;
+    const qy = this.quizBtnPos.y;
+    const finger = emojiText(this, qx, qy - 86, '👇', 54);
+    const tip = label(this, qx - 108, qy - 130, '点这里答题收阳光！', 24, '#3a2d1f').setFontStyle('bold');
     const pill = this.add.graphics();
     pill.fillStyle(COLORS.cream, 0.96);
-    pill.fillRoundedRect(920, 568, 248, 48, 20);
+    pill.fillRoundedRect(qx - 232, qy - 154, 248, 48, 20);
     pill.lineStyle(3, COLORS.sun, 1);
-    pill.strokeRoundedRect(920, 568, 248, 48, 20);
+    pill.strokeRoundedRect(qx - 232, qy - 154, 248, 48, 20);
     this.tutContainer.add([pill, tip, finger]);
-    this.tweens.add({ targets: finger, y: 658, duration: 480, yoyo: true, repeat: -1 });
+    this.tweens.add({ targets: finger, y: qy - 64, duration: 480, yoyo: true, repeat: -1 });
     audio.speak('做得好！现在点右下角的书回答问题，赚好多阳光');
   }
 
@@ -1053,7 +1088,7 @@ export class BattleScene extends Phaser.Scene {
       const sx = 240 + i * 160;
       const s = addArt(this, sx, 160, 'sun').setScale(0.32).setDepth(465);
       this.tweens.add({
-        targets: s, x: 100, y: 44, scale: 0.16, duration: 680, delay: i * 90, ease: 'Cubic.in',
+        targets: s, x: this.sunTarget.x, y: this.sunTarget.y, scale: 0.16, duration: 680, delay: i * 90, ease: 'Cubic.in',
         onComplete: () => {
           addPassiveSun(this.eco, 10);
           s.destroy();
@@ -1095,7 +1130,7 @@ export class BattleScene extends Phaser.Scene {
       toast(this, '给眼睛放个假,看看远处');
     }
 
-    if (this.paused || this.readyPhase) return;
+    if (this.paused || this.readyPhase || this.quizOpen) return;
     const dt = delta * (this.quizOpen ? QUIZ_TIME_SCALE : 1);
     this.clock += dt;
 
@@ -1123,8 +1158,8 @@ export class BattleScene extends Phaser.Scene {
   private updateWaveProgress() {
     const lastAt = this.level.waves[this.level.waves.length - 1]?.atMs || 1;
     const pct = Phaser.Math.Clamp(this.clock / lastAt, 0, 1);
-    this.waveFill.width = Math.max(8, 250 * pct);
-    this.waveHead.x = 261 + 250 * pct;
+    this.waveFill.width = Math.max(8, this.waveTrackW * pct);
+    this.waveHead.x = this.waveTrackLeft + this.waveTrackW * pct;
     const hasShielded = this.zombies.some((z) => z.shielded);
     if (this.bookBadge.visible !== hasShielded) this.bookBadge.setVisible(hasShielded);
   }
@@ -1174,6 +1209,10 @@ export class BattleScene extends Phaser.Scene {
   private spawnZombie(id: string, row: number, delay: number, atX?: number) {
     this.time.delayedCall(delay, () => {
       if (this.ended) return;
+      if (this.quizOpen || this.paused) {
+        this.spawnZombie(id, row, 400, atX);
+        return;
+      }
       const def = zombieById(id);
       const y = cellCenter(0, row).y;
       const viewRight = (W + this.cameras.main.width) / 2;
@@ -1578,7 +1617,7 @@ export class BattleScene extends Phaser.Scene {
     audio.sfx('sun');
     this.suns = this.suns.filter((s) => s !== drop);
     this.tweens.add({
-      targets: drop.sprite, x: 100, y: 44, scale: 0.16, duration: 380, ease: 'Cubic.in',
+      targets: drop.sprite, x: this.sunTarget.x, y: this.sunTarget.y, scale: 0.16, duration: 380, ease: 'Cubic.in',
       onComplete: () => drop.sprite.destroy(),
     });
     this.tweens.add({ targets: this.sunText, scale: 1.2, duration: 100, yoyo: true });

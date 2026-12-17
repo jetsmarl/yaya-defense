@@ -69,7 +69,11 @@ async def main():
     atoms = json.loads(ATOMS.read_text("utf-8"))
     OUT.mkdir(parents=True, exist_ok=True)
 
-    todo = [a for a in atoms if not (OUT / f"{a['id']}.mp3").exists()]
+    todo = [
+        a for a in atoms
+        if not (OUT / f"{a['id']}.mp3").exists()
+        and any(ch.isalnum() or "\u4e00" <= ch <= "\u9fff" for ch in a["text"])
+    ]
     print(f"语音条目 {len(atoms)} 条,需生成 {len(todo)} 条,音色 {VOICE}")
 
     use_azure = bool(os.environ.get("AZURE_SPEECH_KEY"))

@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import type { Item, Option, ShapeKind } from '../core/types';
 import { COLORS, EMOJI_FONT, FONT, H, W } from '../config';
 import { audio } from '../audio/AudioDirector';
-import { bigButton, createYaya, drawDots, emojiText, label, setWrappedText, type YayaWidget } from '../ui/widgets';
+import { bigButton, createYaya, drawDots, emojiText, label, setWrappedText, viewportRect, type YayaWidget } from '../ui/widgets';
 import { animalKey, plantKey, zombieKey } from '../art/spec';
 import { addArt } from '../art/TextureFactory';
 import { HANZI_MAP } from '../data/hanzi500';
@@ -33,11 +33,20 @@ export class QuizOverlay {
   private tags: string[] = [];
   private yaya!: YayaWidget;
   private bubbleText!: Phaser.GameObjects.Text;
+  private bubbleWrapW = 860;
+  private modalW = 1112;
+  private sunFlyTarget = { x: 100, y: 44 };
 
   constructor(scene: Phaser.Scene, item: Item, cb: QuizCallbacks, yayaSkin: string | null = null) {
     this.scene = scene;
     this.item = item;
     this.cb = cb;
+
+    const vp = viewportRect(scene);
+    this.modalW = Math.min(Math.max(1060, Math.round(vp.width - vp.safeX * 2)), 1480);
+    const modalL = W / 2 - this.modalW / 2;
+    const modalR = W / 2 + this.modalW / 2;
+    this.sunFlyTarget = { x: vp.left + vp.safeX + 74, y: 44 };
 
     this.root = scene.add.container(0, 0).setDepth(950);
 
@@ -47,39 +56,42 @@ export class QuizOverlay {
 
     const panel = scene.add.graphics();
     panel.fillStyle(0x000000, 0.2);
-    panel.fillRoundedRect(90, 40, 1112, 732, 32);
+    panel.fillRoundedRect(modalL + 6, 40, this.modalW, 732, 32);
     panel.fillStyle(COLORS.cream, 1);
-    panel.fillRoundedRect(84, 34, 1112, 732, 32);
+    panel.fillRoundedRect(modalL, 34, this.modalW, 732, 32);
     panel.lineStyle(6, COLORS.sun, 1);
-    panel.strokeRoundedRect(84, 34, 1112, 732, 32);
+    panel.strokeRoundedRect(modalL, 34, this.modalW, 732, 32);
     this.root.add(panel);
 
     // 左上超大听题按钮（图标文字对齐，手机好点）
-    const replayBtn = bigButton(scene, 186, 92, 152, 84, '🔊 听题', () => {
+    const replayBtn = bigButton(scene, modalL + 100, 92, 152, 84, '🔊 听题', () => {
       audio.speak(this.item.stem);
     }, { fill: 0x4aa8e0, fontSize: 24, radius: 22 });
     this.root.add(replayBtn);
 
     // 右上≥88px高对比关闭按钮
-    const closeBtn = bigButton(scene, 1126, 92, 88, 84, '✕', () => {
+    const closeBtn = bigButton(scene, modalR - 70, 92, 88, 84, '✕', () => {
       this.destroy();
       this.cb.onDismiss();
     }, { fill: 0xdce7ec, textColor: '#37515f', fontSize: 34, radius: 22 });
     this.root.add(closeBtn);
 
     // 底部小芽芽伴读气泡区（留足底部安全距，字号放大便于手机阅读）
-    this.yaya = createYaya(scene, 168, 696, yayaSkin, 0.66);
+    this.yaya = createYaya(scene, modalL + 84, 696, yayaSkin, 0.66);
     this.root.add(this.yaya.container);
 
+    const bubbleX = modalL + 144;
+    const bubbleW = this.modalW - 188;
+    this.bubbleWrapW = Math.max(600, bubbleW - 60);
     const bubble = scene.add.graphics();
     bubble.fillStyle(0xffffff, 1);
-    bubble.fillRoundedRect(228, 656, 928, 80, 26);
+    bubble.fillRoundedRect(bubbleX, 656, bubbleW, 80, 26);
     bubble.lineStyle(4, 0x8dd158, 1);
-    bubble.strokeRoundedRect(228, 656, 928, 80, 26);
+    bubble.strokeRoundedRect(bubbleX, 656, bubbleW, 80, 26);
     this.root.add(bubble);
 
-    this.bubbleText = label(scene, 692, 696, '', 26, '#3a2d1f').setFontStyle('bold');
-    setWrappedText(this.bubbleText, '听一听题目，选出你觉得对的答案！', 860);
+    this.bubbleText = label(scene, bubbleX + bubbleW / 2, 696, '', 26, '#3a2d1f').setFontStyle('bold');
+    setWrappedText(this.bubbleText, '听一听题目，选出你觉得对的答案！', this.bubbleWrapW);
     this.root.add(this.bubbleText);
 
     this.root.setAlpha(0);
@@ -91,15 +103,16 @@ export class QuizOverlay {
 
   private setBubble(text: string, mood: 'idle' | 'happy' | 'think' = 'idle') {
     this.yaya.setMood(mood);
-    setWrappedText(this.bubbleText, text, 860);
+    setWrappedText(this.bubbleText, text, this.bubbleWrapW);
   }
 
   private addStageBackdrop(cy = 280, h = 264): Phaser.GameObjects.Graphics {
+    const stageW = this.modalW - 88;
     const stage = this.scene.add.graphics();
     stage.fillStyle(0xfffdf6, 1);
-    stage.fillRoundedRect(128, cy - h / 2, 1024, h, 26);
+    stage.fillRoundedRect(W / 2 - stageW / 2, cy - h / 2, stageW, h, 26);
     stage.lineStyle(3, 0xf0ddb8, 1);
-    stage.strokeRoundedRect(128, cy - h / 2, 1024, h, 26);
+    stage.strokeRoundedRect(W / 2 - stageW / 2, cy - h / 2, stageW, h, 26);
     this.root.add(stage);
     return stage;
   }
@@ -152,6 +165,10 @@ export class QuizOverlay {
         this.addStageBackdrop(280, 264);
       }
       this.root.add(this.renderVisual(this.item.visual, W / 2, 280));
+    } else if (!this.item.visual && this.item.options.some((o) => o.shape)) {
+      this.root.add(
+        label(this.scene, W / 2, 236, '👇 听一听题目，点出对的图形！', 34, '#5a7a42').setFontStyle('bold'),
+      );
     }
 
     if (this.item.kind === 'drag') {
@@ -627,18 +644,20 @@ export class QuizOverlay {
     c.add(bg);
 
     const minDim = Math.min(w, h);
-    const face = o.animal
-      ? addArt(this.scene, 0, 0, animalKey(o.animal)).setScale(minDim / 270)
-      : o.art
-        ? addArt(this.scene, 0, 0, o.art).setScale(minDim / 270)
-        : o.emoji
-          ? this.scene.add.text(0, 0, o.emoji, { fontFamily: EMOJI_FONT, fontSize: `${minDim * 0.54}px` }).setOrigin(0.5)
-          : this.scene.add.text(0, 0, o.text ?? '', {
-              fontFamily: FONT,
-              fontSize: `${Math.round(minDim * (o.text && o.text.length > 2 ? 0.25 : 0.42))}px`,
-              fontStyle: 'bold',
-              color: '#3a2d1f',
-            }).setOrigin(0.5);
+    const face = o.shape
+      ? this.drawShape(o.shape, o.color ?? 0x4aa8e0, Math.round(minDim * 0.34))
+      : o.animal
+        ? addArt(this.scene, 0, 0, animalKey(o.animal)).setScale(minDim / 270)
+        : o.art
+          ? addArt(this.scene, 0, 0, o.art).setScale(minDim / 270)
+          : o.emoji
+            ? this.scene.add.text(0, 0, o.emoji, { fontFamily: EMOJI_FONT, fontSize: `${minDim * 0.54}px` }).setOrigin(0.5)
+            : this.scene.add.text(0, 0, o.text ?? '', {
+                fontFamily: FONT,
+                fontSize: `${Math.round(minDim * (o.text && o.text.length > 2 ? 0.25 : 0.42))}px`,
+                fontStyle: 'bold',
+                color: '#3a2d1f',
+              }).setOrigin(0.5);
     c.add(face);
     c.setSize(w, h);
     c.setData('bg', bg);
@@ -655,11 +674,13 @@ export class QuizOverlay {
     const n = opts.length;
     const cols = n <= 4 ? n : 3;
     const rows = Math.ceil(n / cols);
-    const cardW = rows === 1 ? (n <= 2 ? 228 : 196) : 188;
-    const cardH = rows === 1 ? 148 : 108;
-    const gapX = cardW + 26;
+    const hasVisual = Boolean(this.item.visual);
+    const maxPerRowW = Math.floor((this.modalW - 120 - (cols - 1) * 28) / cols);
+    const cardW = rows === 1 ? Math.min(hasVisual ? 236 : 260, maxPerRowW) : Math.min(220, maxPerRowW);
+    const cardH = rows === 1 ? (hasVisual ? 152 : 210) : 112;
+    const gapX = cardW + (this.modalW > 1250 ? 32 : 24);
     const gapY = cardH + 18;
-    const yBase = rows === 1 ? 524 : 472;
+    const yBase = rows === 1 ? (hasVisual ? 524 : 444) : 472;
 
     opts.forEach((o, i) => {
       const col = i % cols;
@@ -1062,8 +1083,8 @@ export class QuizOverlay {
       s.setStrokeStyle(3, 0xffffff, 0.85);
       this.scene.tweens.add({
         targets: s,
-        x: 100 + Phaser.Math.Between(-14, 14),
-        y: 44 + Phaser.Math.Between(-10, 10),
+        x: this.sunFlyTarget.x + Phaser.Math.Between(-14, 14),
+        y: this.sunFlyTarget.y + Phaser.Math.Between(-10, 10),
         scale: 0.5,
         duration: 520 + i * 45,
         delay: i * 55,

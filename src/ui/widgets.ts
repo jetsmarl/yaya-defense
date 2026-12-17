@@ -208,6 +208,29 @@ export function drawDots(
   return c;
 }
 
+export interface ViewportRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+  safeX: number;
+}
+
+/** 配合 Scale.EXPAND 返回当前可视区域边界，供各界面自适应撑满全屏（避开手机挖孔） */
+export function viewportRect(scene: Phaser.Scene): ViewportRect {
+  const cam = scene.cameras.main;
+  const width = cam?.width || W;
+  const height = cam?.height || H;
+  const left = (W - width) / 2;
+  const right = left + width;
+  const top = (H - height) / 2;
+  const bottom = top + height;
+  const safeX = width > W + 80 ? 48 : 28;
+  return { left, right, top, bottom, width, height, safeX };
+}
+
 /** 配合 Phaser.Scale.EXPAND 居中摄像机，并在离场时统一停掉旧语音、防串音 */
 export function fitViewportCamera(scene: Phaser.Scene): void {
   const sync = () => {

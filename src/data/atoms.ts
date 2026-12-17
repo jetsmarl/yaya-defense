@@ -74,6 +74,8 @@ const FIXED: Record<string, string> = {
 
   // 图形 / 规律 / 时钟 / 排序 / 连线
   q_what_shape: '这是什么图形',
+  q_find_shape: '请找出',
+  q_find_shape_obj: '把形状一样的好朋友连起来',
   q_find_pattern: '问号处应该放哪一个',
   q_what_time: '钟面上现在是几点',
   q_time_plus_one: '再过一小时是几点',

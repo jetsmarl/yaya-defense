@@ -109,8 +109,8 @@ export const EMOJI_FONT = '"Apple Color Emoji","Noto Color Emoji",sans-serif';
 /** 5 岁孩子的手指:最小触控目标 88px */
 export const MIN_TOUCH = 88;
 
-/** 答题时的子弹时间倍率 —— 不完全暂停,保留"世界还在动"的感觉 */
-export const QUIZ_TIME_SCALE = 0.15;
+/** 答题时完全定格僵尸与战场，让 5–6 岁孩子从容思考不怕被偷家 */
+export const QUIZ_TIME_SCALE = 0;
 
 export const SHIELDS_PER_LEVEL = 5;
 

@@ -200,7 +200,7 @@ export class AudioDirector {
 
     if (this.voiceManifest && v.atoms?.length) {
       const urls = v.atoms.map((a) => this.voiceManifest![a]).filter(Boolean);
-      if (urls.length === v.atoms.length) {
+      if (urls.length > 0) {
         void this.playSequence(urls, gen);
         return;
       }

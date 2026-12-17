@@ -259,7 +259,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
           visual: battleVisual(snap, 'both', 'compare', `${p} 棵植物  vs  ${z} 只僵尸`),
           options: [
             { id: 'plant', text: '植物多', art: plantKey(snap.heroPlant), voice: say(['b_plant', 'b_more_word'], '植物多') },
-            { id: 'zombie', text: '僵尸多', voice: say(['b_zombie', 'b_more_word'], '僵尸多') },
+            { id: 'zombie', text: '僵尸多', art: zombieKey(snap.heroZombie), voice: say(['b_zombie', 'b_more_word'], '僵尸多') },
           ],
           answer: biggerZombie ? 'zombie' : 'plant',
           hint: say(['hint_count_both'], '两边都数一数,再比一比'),
@@ -290,7 +290,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
             })),
             answer: `p_${topId}`,
             hint: say(['hint_count_both'], '一种一种数,比比谁的数字大'),
-            explain: say([plantAtom(topId), 'is_bigger_word'], `${plantName(topId)}种得最多`),
+            explain: say([plantAtom(topId), 'b_is_bigger_word'], `${plantName(topId)}种得最多`),
             distractorTags: ['扫视不彻底'],
           };
         }
@@ -304,7 +304,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
     skill: 'math.compose',
     levels: [1, 2, 3, 4, 5, 6],
     gen: (rng, lv, _snap) => {
-      const total = lv <= 2 ? rng.pick([5, 10]) : lv === 3 ? 10 : lv === 4 ? 20 : lv === 5 ? 50 : 100;
+      const total = lv === 1 ? 5 : lv <= 3 ? 10 : lv === 4 ? 15 : 20;
       const known = rng.int(1, total - 1);
       const missing = total - known;
       return {
@@ -331,8 +331,8 @@ const TEMPLATE_LIST: BattleTemplate[] = [
         : ['peasprout']);
       const cost = plantCost(pid);
       if (cost <= 0 || cost > capFor(lv) * 2) return null;
-      const have = Math.min(snap.sunBank, cost + 30);
-      if (have >= cost) return null;
+      const have = Math.floor(Math.min(snap.sunBank, cost - 5) / 5) * 5;
+      if (have < 0 || have >= cost) return null;
       const missing = cost - have;
       return {
         kind: 'choice',

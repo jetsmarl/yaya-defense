@@ -5,7 +5,7 @@ import { playedTodayMs, type SaveStore } from '../core/save';
 import { audio } from '../audio/AudioDirector';
 import {
   SKIN_CATALOG, bigButton, createYaya, drawStorybookBg, emojiText, label, setWrappedText, toast,
-  type YayaWidget,
+  viewportRect, type YayaWidget,
 } from '../ui/widgets';
 import { addArt } from '../art/TextureFactory';
 import { plantKey } from '../art/spec';
@@ -24,11 +24,14 @@ export class HomeScene extends Phaser.Scene {
   private store!: SaveStore;
   private chapter = 1;
   private page = 0;
+  private uiLayer!: Phaser.GameObjects.Container;
   private mapLayer!: Phaser.GameObjects.Container;
   private chapterBtns: Phaser.GameObjects.Container[] = [];
   private yaya!: YayaWidget;
   private bubbleText!: Phaser.GameObjects.Text;
+  private bubbleWrapW = 356;
   private wardrobeModal: Phaser.GameObjects.Container | null = null;
+  private welcomeSpoken = false;
 
   constructor() {
     super('Home');
@@ -48,6 +51,7 @@ export class HomeScene extends Phaser.Scene {
     this.page = this.latestPageForChapter(this.chapter);
     this.chapterBtns = [];
     this.wardrobeModal = null;
+    this.welcomeSpoken = false;
   }
 
   private latestPageForChapter(ch: number): number {
@@ -61,51 +65,129 @@ export class HomeScene extends Phaser.Scene {
 
   create() {
     drawStorybookBg(this, 560);
-    this.drawDecorations();
+    this.uiLayer = this.add.container(0, 0);
+    this.mapLayer = this.add.container(0, 0);
+    this.buildResponsiveUi();
 
-    // ── 1. 紧凑单行顶栏（手机挖孔安全留白） ──
+    const onResize = () => {
+      if (!this.scene.isActive()) return;
+      this.buildResponsiveUi();
+    };
+    this.scale.on('resize', onResize);
+    this.events.once('shutdown', () => this.scale.off('resize', onResize));
+    this.input.on('pointerdown', () => audio.unlock());
+  }
+
+  private buildResponsiveUi() {
+    this.uiLayer.removeAll(true);
+    this.chapterBtns = [];
+
+    const vp = viewportRect(this);
+    const xMin = vp.left + vp.safeX;
+    const xMax = vp.right - vp.safeX;
+    const usableW = xMax - xMin;
+
+    // 草地装饰小花随视口左右舒展
+    for (const s of [
+      { x: xMin + 24, y: 652, c: '🌼' },
+      { x: W / 2 - 40, y: 672, c: '🌸' },
+      { x: xMax - 20, y: 658, c: '🌷' },
+    ]) {
+      this.uiLayer.add(emojiText(this, s.x, s.y, s.c, 30).setAlpha(0.85));
+    }
+
+    // ── 1. 顶部栏（左标题徽标 + 右今日时长 & 家长按钮，自适应撑满左右） ──
+    const titleW = Math.min(440, Math.max(360, Math.round(usableW * 0.34)));
     const titleBg = this.add.graphics();
     titleBg.fillStyle(0x000000, 0.12);
-    titleBg.fillRoundedRect(36, 18, 404, 78, 24);
+    titleBg.fillRoundedRect(xMin + 4, 18, titleW, 78, 24);
     titleBg.fillStyle(COLORS.cream, 1);
-    titleBg.fillRoundedRect(32, 14, 404, 78, 24);
+    titleBg.fillRoundedRect(xMin, 14, titleW, 78, 24);
     titleBg.lineStyle(4, COLORS.sun, 1);
-    titleBg.strokeRoundedRect(32, 14, 404, 78, 24);
-    label(this, 234, 42, '芽芽保卫战', 36, '#3a2d1f').setFontStyle('bold');
-    label(this, 234, 74, '100 关幼升小大冒险', 18, '#5a7a42');
+    titleBg.strokeRoundedRect(xMin, 14, titleW, 78, 24);
+    this.uiLayer.add(titleBg);
+    this.uiLayer.add(label(this, xMin + titleW / 2, 42, '芽芽保卫战', 36, '#3a2d1f').setFontStyle('bold'));
+    this.uiLayer.add(label(this, xMin + titleW / 2, 74, '100 关幼升小大冒险', 18, '#5a7a42'));
 
     const mins = Math.floor(playedTodayMs(this.store.data) / 60000);
-    label(this, W - 224, 54, `今日 ${mins} 分钟`, 20, '#2d526b').setFontStyle('bold');
-    bigButton(this, W - 92, 54, 120, 88, '⚙ 家长', () => {
-      this.scene.start('Parent', { store: this.store });
-    }, { fill: 0x7f9fb3, fontSize: 22, radius: 22 }).setAlpha(0.92);
+    this.uiLayer.add(
+      label(this, xMax - 144, 54, `今日 ${mins} 分钟`, 20, '#2d526b').setOrigin(1, 0.5).setFontStyle('bold'),
+    );
+    this.uiLayer.add(
+      bigButton(this, xMax - 60, 54, 120, 88, '⚙ 家长', () => {
+        this.scene.start('Parent', { store: this.store });
+      }, { fill: 0x7f9fb3, fontSize: 22, radius: 22 }).setAlpha(0.92),
+    );
 
-    // ── 2. 宽大高对比 5 章节切换栏 ──
+    // ── 2. 5 大章节宽标签（跨全屏均分铺满） ──
+    const tabGap = usableW > 1360 ? 22 : 16;
+    const tabW = Math.min(310, Math.floor((usableW - tabGap * 4) / 5));
+    const totalTabsW = tabW * 5 + tabGap * 4;
+    const tabStart = W / 2 - totalTabsW / 2 + tabW / 2;
+
     CHAPTER_NAMES.forEach((name, idx) => {
       const ch = idx + 1;
       const meta = CHAPTER_META[idx];
-      const bx = W / 2 + (idx - 2) * 234;
-      const btn = bigButton(this, bx, 148, 216, 84, `${meta.icon} ${meta.short}`, () => {
+      const bx = tabStart + idx * (tabW + tabGap);
+      const btn = bigButton(this, bx, 148, tabW, 84, `${meta.icon} ${meta.short}`, () => {
         this.chapter = ch;
         this.page = this.latestPageForChapter(ch);
         audio.speak(name);
         this.renderChapterMap();
-      }, { fill: meta.color, fontSize: 25, radius: 22 });
+      }, { fill: meta.color, fontSize: 26, radius: 22 });
+      this.uiLayer.add(btn);
       this.chapterBtns.push(btn);
     });
 
-    this.mapLayer = this.add.container(0, 0);
-    this.renderChapterMap();
+    // ── 3. 底部陪伴区 + 儿童高频大按钮（自适应左右铺满） ──
+    const hasPlacement = this.store.data.stats.totalItems === 0;
+    const btnW = usableW > 1420 ? 228 : hasPlacement ? 202 : 228;
+    const btnGap = 16;
+    const btns: { text: string; fill: number; textColor?: string; onTap: () => void }[] = [];
+    if (hasPlacement) {
+      btns.push({
+        text: '🎓 入学考试', fill: 0xffb703, textColor: '#5a3d00',
+        onTap: () => this.scene.start('Placement', { store: this.store }),
+      });
+    }
+    btns.push({ text: '👗 换装衣橱', fill: 0xff7aa2, onTap: () => this.openWardrobe() });
+    btns.push({
+      text: '📚 植物图鉴', fill: 0x4aa8e0,
+      onTap: () => this.scene.start('Album', { store: this.store }),
+    });
 
-    // ── 3. 底部陪伴区 + 儿童高频大按钮（离底边留足安全区） ──
-    this.yaya = createYaya(this, 88, 728, this.store.data.progress.equippedSkin, 0.56);
+    const totalBtnW = btns.length * btnW + (btns.length - 1) * btnGap;
+    const btnStartX = xMax - totalBtnW + btnW / 2;
+    btns.forEach((b, idx) => {
+      this.uiLayer.add(
+        bigButton(this, btnStartX + idx * (btnW + btnGap), 724, btnW, 88, b.text, b.onTap, {
+          fill: b.fill, textColor: b.textColor, fontSize: 25,
+        }),
+      );
+    });
+
+    const bubbleLeft = xMin + 106;
+    const bubbleRight = Math.max(bubbleLeft + 260, xMax - totalBtnW - 22);
+    const bubbleW = bubbleRight - bubbleLeft;
+    this.bubbleWrapW = Math.max(220, bubbleW - 40);
+
+    this.yaya = createYaya(this, xMin + 52, 728, this.store.data.progress.equippedSkin, 0.56);
+    this.uiLayer.add(this.yaya.container);
+
     const bubble = this.add.graphics();
     bubble.fillStyle(COLORS.cream, 0.96);
-    bubble.fillRoundedRect(146, 688, 396, 76, 24);
+    bubble.fillRoundedRect(bubbleLeft, 688, bubbleW, 76, 24);
     bubble.lineStyle(4, 0x8dd158, 1);
-    bubble.strokeRoundedRect(146, 688, 396, 76, 24);
-    this.bubbleText = label(this, 344, 726, '', 20, '#3a2d1f').setFontStyle('bold');
-    setWrappedText(this.bubbleText, '点我陪你玩！选一关出发吧', 356);
+    bubble.strokeRoundedRect(bubbleLeft, 688, bubbleW, 76, 24);
+    this.uiLayer.add(bubble);
+
+    this.bubbleText = label(this, bubbleLeft + bubbleW / 2, 726, '', 21, '#3a2d1f').setFontStyle('bold');
+    setWrappedText(
+      this.bubbleText,
+      hasPlacement ? '先点右边入学考试，或直接选关出发！' : '点我陪你玩！选一关出发吧',
+      this.bubbleWrapW,
+    );
+    this.uiLayer.add(this.bubbleText);
 
     this.yaya.container.setSize(120, 120).setInteractive({ useHandCursor: true });
     this.yaya.container.on('pointerup', () => {
@@ -117,43 +199,22 @@ export class HomeScene extends Phaser.Scene {
         '拿三颗星可以开盲盒换装哦！',
       ];
       const msg = lines[Math.floor(Math.random() * lines.length)];
-      setWrappedText(this.bubbleText, msg, 356);
+      setWrappedText(this.bubbleText, msg, this.bubbleWrapW);
       audio.speak(msg);
       this.tweens.add({ targets: this.yaya.container, scale: 1.12, duration: 130, yoyo: true });
       this.time.delayedCall(1200, () => this.yaya.container.active && this.yaya.setMood('idle'));
     });
 
-    const hasPlacement = this.store.data.stats.totalItems === 0;
-    if (hasPlacement) {
-      bigButton(this, 678, 724, 204, 88, '🎓 入学考试', () => {
-        this.scene.start('Placement', { store: this.store });
-      }, { fill: 0xffb703, fontSize: 24, textColor: '#5a3d00' });
+    if (hasPlacement && !this.welcomeSpoken) {
+      this.welcomeSpoken = true;
       this.time.delayedCall(400, () => {
-        audio.speak('欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩');
-        setWrappedText(this.bubbleText, '先点右边入学考试，或直接选关出发！', 356);
+        if (this.scene.isActive()) {
+          audio.speak('欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩');
+        }
       });
     }
 
-    bigButton(this, hasPlacement ? 900 : 876, 724, hasPlacement ? 204 : 232, 88, '👗 换装衣橱', () => {
-      this.openWardrobe();
-    }, { fill: 0xff7aa2, fontSize: 25 });
-
-    bigButton(this, hasPlacement ? 1122 : 1124, 724, hasPlacement ? 204 : 232, 88, '📚 植物图鉴', () => {
-      this.scene.start('Album', { store: this.store });
-    }, { fill: 0x4aa8e0, fontSize: 25 });
-
-    this.input.on('pointerdown', () => audio.unlock());
-  }
-
-  private drawDecorations() {
-    const spots = [
-      { x: 48, y: 650, c: '🌼' },
-      { x: 562, y: 672, c: '🌸' },
-      { x: 1236, y: 660, c: '🌷' },
-    ];
-    for (const s of spots) {
-      emojiText(this, s.x, s.y, s.c, 30).setAlpha(0.85);
-    }
+    this.renderChapterMap();
   }
 
   private renderChapterMap() {
@@ -165,15 +226,20 @@ export class HomeScene extends Phaser.Scene {
       b.setScale(active ? 1.06 : 0.96);
     });
 
+    const vp = viewportRect(this);
+    const xMin = vp.left + vp.safeX;
+    const xMax = vp.right - vp.safeX;
+    const panelW = xMax - xMin;
     const meta = CHAPTER_META[this.chapter - 1];
-    // 全宽冒险地图面板 (x: 36..1244, y: 204..654)
+
+    // 全宽冒险地图面板（按实际手机/平板宽度撑满）
     const panel = this.add.graphics();
     panel.fillStyle(0x000000, 0.12);
-    panel.fillRoundedRect(40, 210, 1208, 450, 32);
+    panel.fillRoundedRect(xMin + 4, 210, panelW, 450, 32);
     panel.fillStyle(COLORS.cream, 0.95);
-    panel.fillRoundedRect(36, 204, 1208, 450, 32);
+    panel.fillRoundedRect(xMin, 204, panelW, 450, 32);
     panel.lineStyle(5, meta.color, 1);
-    panel.strokeRoundedRect(36, 204, 1208, 450, 32);
+    panel.strokeRoundedRect(xMin, 204, panelW, 450, 32);
     this.mapLayer.add(panel);
 
     const list = LEVELS.filter((lv) => lv.chapter === this.chapter);
@@ -182,31 +248,33 @@ export class HomeScene extends Phaser.Scene {
     const chStars = list.reduce((sum, lv) => sum + (this.store.data.progress.stars[lv.id] ?? 0), 0);
 
     const chTitle = label(
-      this, 72, 244,
+      this, xMin + 34, 244,
       `${meta.icon} 第 ${this.chapter} 章 · ${CHAPTER_NAMES[this.chapter - 1]}`,
       28, '#3a2d1f',
     ).setOrigin(0, 0.5).setFontStyle('bold');
     this.mapLayer.add(chTitle);
 
     this.mapLayer.add(
-      label(this, 434, 244, `⭐ ${chStars} / ${list.length * 3}`, 22, '#c97a00').setOrigin(0, 0.5).setFontStyle('bold'),
+      label(this, xMin + 392, 244, `⭐ ${chStars} / ${list.length * 3}`, 22, '#c97a00').setOrigin(0, 0.5).setFontStyle('bold'),
     );
 
-    // 4 段位分页胶囊 (1-5 / 6-10 / 11-15 / 16-20)
+    // 4 段位分页胶囊靠右对齐
+    const segW = Math.min(118, Math.max(90, Math.floor(panelW * 0.072)));
+    const segGap = 12;
     for (let p = 0; p < totalPages; p++) {
-      const px = 838 + p * 106;
+      const px = xMax - 32 - segW / 2 - (totalPages - 1 - p) * (segW + segGap);
       const active = p === this.page;
       const startN = p * PER_PAGE + 1;
       const endN = Math.min(list.length, (p + 1) * PER_PAGE);
       const pill = this.add.container(px, 244);
       const bg = this.add.graphics();
       bg.fillStyle(active ? meta.color : 0xfff5db, 1);
-      bg.fillRoundedRect(-46, -24, 92, 48, 16);
+      bg.fillRoundedRect(-segW / 2, -24, segW, 48, 16);
       bg.lineStyle(3, active ? 0xffffff : 0xdccaa5, 1);
-      bg.strokeRoundedRect(-46, -24, 92, 48, 16);
+      bg.strokeRoundedRect(-segW / 2, -24, segW, 48, 16);
       const tx = label(this, 0, 0, `${startN}-${endN}`, 20, active ? '#ffffff' : '#6d5c4d').setFontStyle('bold');
       pill.add([bg, tx]);
-      pill.setSize(96, 56).setInteractive({ useHandCursor: true });
+      pill.setSize(segW + 4, 56).setInteractive({ useHandCursor: true });
       pill.on('pointerup', () => {
         if (this.page === p) return;
         audio.sfx('tap');
@@ -216,15 +284,8 @@ export class HomeScene extends Phaser.Scene {
       this.mapLayer.add(pill);
     }
 
-    // 当前页 5 关（超大绘本卡，手机端也宽松好点）
-    const slice = list.slice(this.page * PER_PAGE, (this.page + 1) * PER_PAGE);
-    const positions = slice.map((_, i) => ({
-      x: 240 + i * 200,
-      y: 462 + (i % 2 === 0 ? -14 : 14),
-    }));
-
-    // 左右大翻页箭头
-    const prevBtn = bigButton(this, 86, 462, 74, 156, '◀', () => {
+    // 当前页 5 张关卡卡在左右箭头之间全宽均分
+    const prevBtn = bigButton(this, xMin + 52, 462, 74, 168, '◀', () => {
       if (this.page <= 0) return;
       this.page--;
       this.renderChapterMap();
@@ -232,7 +293,7 @@ export class HomeScene extends Phaser.Scene {
     prevBtn.setAlpha(this.page > 0 ? 1 : 0.45);
     this.mapLayer.add(prevBtn);
 
-    const nextBtn = bigButton(this, 1194, 462, 74, 156, '▶', () => {
+    const nextBtn = bigButton(this, xMax - 52, 462, 74, 168, '▶', () => {
       if (this.page >= totalPages - 1) return;
       this.page++;
       this.renderChapterMap();
@@ -240,7 +301,19 @@ export class HomeScene extends Phaser.Scene {
     nextBtn.setAlpha(this.page < totalPages - 1 ? 1 : 0.45);
     this.mapLayer.add(nextBtn);
 
-    // 温暖绘本花园虚线路径
+    const slice = list.slice(this.page * PER_PAGE, (this.page + 1) * PER_PAGE);
+    const innerLeft = xMin + 106;
+    const innerRight = xMax - 106;
+    const innerW = innerRight - innerLeft;
+    const step = innerW / PER_PAGE;
+    const cardW = Math.min(244, Math.max(178, Math.floor(step - 18)));
+    const cardH = 260;
+
+    const positions = slice.map((_, i) => ({
+      x: innerLeft + step * (i + 0.5),
+      y: 462 + (i % 2 === 0 ? -14 : 14),
+    }));
+
     if (positions.length > 1) {
       const road = this.add.graphics();
       road.lineStyle(18, 0xe8d4ad, 1);
@@ -273,30 +346,28 @@ export class HomeScene extends Phaser.Scene {
 
       const node = this.add.container(x, y);
       if (isFocus) {
-        const halo = this.add.circle(0, 0, 108, COLORS.sun, 0.34);
+        const halo = this.add.circle(0, 0, Math.round(cardW * 0.58), COLORS.sun, 0.34);
         this.tweens.add({ targets: halo, scale: 1.09, alpha: 0.12, duration: 750, yoyo: true, repeat: -1 });
         node.add(halo);
       }
 
       const cardBg = this.add.graphics();
       cardBg.fillStyle(0x000000, 0.14);
-      cardBg.fillRoundedRect(-89, -125, 182, 258, 26);
+      cardBg.fillRoundedRect(-cardW / 2 + 2, -cardH / 2 + 4, cardW, cardH, 26);
       cardBg.fillStyle(unlocked ? 0xffffff : 0xe6ebee, 1);
-      cardBg.fillRoundedRect(-91, -129, 182, 258, 26);
+      cardBg.fillRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 26);
       cardBg.lineStyle(5, unlocked ? meta.color : 0xb0bec5, 1);
-      cardBg.strokeRoundedRect(-91, -129, 182, 258, 26);
+      cardBg.strokeRoundedRect(-cardW / 2, -cardH / 2, cardW, cardH, 26);
       node.add(cardBg);
 
-      // 左上关卡编号胶囊
       const pill = this.add.graphics();
       pill.fillStyle(unlocked ? COLORS.sun : 0xb0bec5, 1);
-      pill.fillRoundedRect(-79, -117, 64, 30, 15);
-      const num = label(this, -47, -102, `${lv.chapter}-${lv.index}`, 18, '#3a2d1f').setFontStyle('bold');
+      pill.fillRoundedRect(-cardW / 2 + 12, -cardH / 2 + 12, 64, 30, 15);
+      const num = label(this, -cardW / 2 + 44, -cardH / 2 + 27, `${lv.chapter}-${lv.index}`, 18, '#3a2d1f').setFontStyle('bold');
       node.add([pill, num]);
 
-      // 放大植物图标（手机屏一目了然）
       const heroPlant = lv.plants[Math.min(1, lv.plants.length - 1)] ?? 'peasprout';
-      const icon = addArt(this, 0, -28, plantKey(heroPlant)).setScale(0.52);
+      const icon = addArt(this, 0, -28, plantKey(heroPlant)).setScale(0.54);
       if (!unlocked) icon.setTint(0x78909c).setAlpha(0.5);
       node.add(icon);
 
@@ -304,13 +375,13 @@ export class HomeScene extends Phaser.Scene {
         node.add(emojiText(this, 0, -28, '🔒', 44));
       }
 
-      const nm = label(this, 0, 58, lv.name, 22, unlocked ? '#3a2d1f' : '#6c7a82').setFontStyle('bold');
+      const nm = label(this, 0, 58, lv.name, 23, unlocked ? '#3a2d1f' : '#6c7a82').setFontStyle('bold');
       node.add(nm);
 
       const starStr = unlocked ? '⭐'.repeat(stars) + '☆'.repeat(3 - stars) : '待解锁';
       node.add(label(this, 0, 96, starStr, unlocked ? 26 : 18, unlocked ? '#ff9800' : '#90a4ae'));
 
-      node.setSize(182, 258);
+      node.setSize(cardW, cardH);
       node.setInteractive({ useHandCursor: true });
       node.on('pointerdown', () => {
         audio.unlock();
