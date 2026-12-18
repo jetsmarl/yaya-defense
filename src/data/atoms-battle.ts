@@ -149,6 +149,8 @@ export const ATOMS_BATTLE: Record<string, string> = {
   b_col_word: '列',
   b_which_row: '问的是第几行',
   b_which_col: '问的是第几列',
+  b_space_ask_row: '种在第几行',
+  b_space_ask_col: '种在第几列',
   hint_row_first: '先从上往下数行,再从左往右数列',
   b_word_sun_missing_q: '还差几个阳光',
   b_and_word: '和',

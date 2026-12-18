@@ -1,6 +1,7 @@
 import type { Item, Level, Option, SkillId, Visual } from '../core/types';
 import { Rng } from '../core/rng';
 import { EXTRA_TEMPLATES } from './templates-extra';
+import { ANIMAL_NAMES } from '../art/animals';
 
 /**
  * 题目模板:约 60 个模板覆盖 264 个难度节点。
@@ -52,8 +53,8 @@ const PICTO: [string, string, string][] = [
 ];
 
 const INITIAL_PIC: [string, string, string][] = [
-  ['b', '📻', '广播'], ['p', '🌊', '泼水'], ['m', '🚪', '门'], ['f', '🌬️', '风'],
-  ['d', '🥁', '鼓'], ['t', '🐰', '兔'], ['n', '🐮', '牛'], ['l', '🌶️', '辣椒'],
+  ['b', '👨', '爸'], ['p', '🏃', '跑'], ['m', '🚪', '门'], ['f', '🌬️', '风'],
+  ['d', '💡', '灯'], ['t', '🐰', '兔'], ['n', '🐮', '牛'], ['l', '🍐', '梨'],
 ];
 
 /** 形近字干扰项:这是识字阶段最真实的错误来源 */
@@ -362,7 +363,7 @@ export const TEMPLATES: Template[] = [
         options: rng.shuffle([...shown.slice(0, n - 1), absent]).map((a) => ({ id: `e${a}`, animal: a })),
         answer: `e${absent}`,
         hint: { atoms: ['hint_recall_picture'], text: '在脑子里把刚才的画面再看一遍' },
-        explain: { atoms: ['that_one_absent'], text: `${absent} 刚才没有出现` },
+        explain: { atoms: ['that_one_absent'], text: `${ANIMAL_NAMES[absent] ?? absent} 刚才没有出现` },
         distractorTags: ['工作记忆容量'],
       };
     },

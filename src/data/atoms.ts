@@ -12,7 +12,7 @@ const FIXED: Record<string, string> = {
   q_how_many: '一共有几个',
   q_add_visual: '合起来一共有几个',
   q_which_more: '哪一边的小动物多',
-  q_which_bigger_suffix: '哪个大',
+  q_which_bigger_suffix: '，哪个大',
   q_which_absent: '刚才没有出现的是哪一个',
   q_which_char: '这是哪个字',
   q_which_pic_suffix: '是哪一幅图',
@@ -21,7 +21,7 @@ const FIXED: Record<string, string> = {
   q_initial_suffix: '开头的声母是哪个',
   q_find_same_prefix: '找出和',
   q_find_same_suffix: '一模一样的字',
-  q_drag_to_box: '把对的数字拖进方框',
+  q_drag_to_box: '把对的数字拖进方框，',
   q_missing: '几',
   q_have: '有',
   q_take: '个,拿走',
@@ -74,7 +74,7 @@ const FIXED: Record<string, string> = {
 
   // 图形 / 规律 / 时钟 / 排序 / 连线
   q_what_shape: '这是什么图形',
-  q_find_shape: '请找出',
+  q_find_shape: '听一听，请找出',
   q_find_shape_obj: '把形状一样的好朋友连起来',
   q_find_pattern: '问号处应该放哪一个',
   q_what_time: '钟面上现在是几点',

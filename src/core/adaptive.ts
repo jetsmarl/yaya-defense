@@ -111,25 +111,40 @@ export interface PickContext {
   dueReview: string[];
   bank: Item[];
   rng: Rng;
+  /** 本局 / 本次游玩已出过的题 id 与签名，防止短时间反复出重题 */
+  excludeIds?: Set<string>;
+  excludeSigs?: Set<string>;
+}
+
+/** 生成题目特征签名（相同题干+答案+主图视作同题去重） */
+export function itemSignature(it: Pick<Item, 'skill' | 'kind' | 'answer' | 'stem' | 'visual'>): string {
+  const ans = Array.isArray(it.answer) ? it.answer.join(',') : it.answer;
+  const vis = it.visual?.kind === 'animals'
+    ? it.visual.groups.map((g) => `${g.animal}:${g.n}`).join('+')
+    : it.visual?.kind === 'battle'
+      ? `${it.visual.mode ?? ''}:${it.visual.formula ?? ''}`
+      : it.visual?.kind ?? '';
+  return `${it.skill}|${it.kind}|${it.stem.text ?? ''}|${ans}|${vis}`;
 }
 
 /**
- * 选题:优先到期复习 → 轮换知识点 → 匹配难度。
+ * 选题:优先到期复习 → 轮换知识点 → 匹配难度（强力去重，不反复刷同一道题）。
  * 同一知识点连续 2 题后强制换域。
  */
 export function pickItem(ctx: PickContext): Item | null {
-  const { skills, pool, recent, dueReview, bank, rng } = ctx;
+  const { skills, pool, recent, dueReview, bank, rng, excludeIds, excludeSigs } = ctx;
+  const isFresh = (it: Item) =>
+    !excludeIds?.has(it.id) && !excludeSigs?.has(itemSignature(it));
 
   if (dueReview.length) {
-    const id = rng.pick(dueReview);
-    const found = bank.find((i) => i.id === id);
-    if (found) return found;
+    const freshDue = dueReview
+      .map((id) => bank.find((i) => i.id === id))
+      .filter((it): it is Item => Boolean(it && isFresh(it)));
+    if (freshDue.length) return rng.pick(freshDue);
   }
 
   const lastTwo = recent.slice(-2);
   const blocked = lastTwo.length === 2 && lastTwo[0] === lastTwo[1] ? lastTwo[0] : null;
-  // 关键:只考虑「题库里真的有题」的知识点。
-  // 44 个知识点是分批上线的,若抽到还没题库的知识点就返回 null,孩子会看到「题目都练完啦」。
   const hasItems = new Set(bank.map((i) => i.skill));
   const stocked = pool.filter((s) => hasItems.has(s));
   if (!stocked.length) return null;
@@ -137,12 +152,13 @@ export function pickItem(ctx: PickContext): Item | null {
   const usable = candidates.length ? candidates : stocked;
   if (!usable.length) return null;
 
-  // 越久没练的知识点权重越高
+  // 越久没练、且还有新鲜未做题的知识点权重越高
   const weights = usable.map((s) => {
     const st = skills[s] ?? newSkillState();
     const sinceSeen = recent.lastIndexOf(s);
     const recency = sinceSeen === -1 ? 3 : Math.min(3, recent.length - sinceSeen);
-    return 1 + recency + (1 - st.mastery) * 2;
+    const hasFreshForSkill = bank.some((i) => i.skill === s && isFresh(i));
+    return (1 + recency + (1 - st.mastery) * 2) * (hasFreshForSkill ? 1 : 0.25);
   });
   const total = weights.reduce((a, b) => a + b, 0);
   let roll = rng.next() * total;
@@ -160,9 +176,13 @@ export function pickItem(ctx: PickContext): Item | null {
   const forSkill = bank.filter((i) => i.skill === skill);
   if (!forSkill.length) return null;
 
+  // 优先挑同阶新题 → 邻阶新题 → 任意新题 → 再兜底全部题
+  const freshItems = forSkill.filter(isFresh);
+  const sourcePool = freshItems.length ? freshItems : forSkill;
+
   let closest: Item[] = [];
   let bestDist = Infinity;
-  for (const it of forSkill) {
+  for (const it of sourcePool) {
     const d = Math.abs(it.level - want);
     if (d < bestDist) {
       bestDist = d;

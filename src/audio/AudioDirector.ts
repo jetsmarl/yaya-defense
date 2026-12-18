@@ -13,11 +13,60 @@ import type { Voice } from '../core/types';
  *   2. 语音优先级高于音效 —— 读题时音效自动 duck，避免孩子听不清题。
  */
 
-type SfxName = 'tap' | 'plant' | 'correct' | 'wrong' | 'sun' | 'burst' | 'win' | 'hit' | 'shield';
+export type SfxName =
+  | 'tap'
+  | 'plant'
+  | 'correct'
+  | 'wrong'
+  | 'sun'
+  | 'burst'
+  | 'win'
+  | 'hit'
+  | 'shield'
+  | 'shootPea'
+  | 'shootRapid'
+  | 'shootIce'
+  | 'shootFire'
+  | 'shootVolt'
+  | 'shootPierce'
+  | 'shootPunch'
+  | 'shootBounce'
+  | 'boom'
+  | 'boomIce';
+
+const THROTTLED_SFX = new Set<SfxName>([
+  'hit', 'shootPea', 'shootRapid', 'shootIce', 'shootFire',
+  'shootVolt', 'shootPierce', 'shootPunch', 'shootBounce',
+]);
 
 interface VoiceManifestData {
   atoms?: Record<string, string>;
   texts?: Record<string, string>;
+  seqs?: Record<string, string>;
+}
+
+/** 扫描首尾非静音采样，裁掉 edge-tts 原子自帶的 1.4s 前后留白，同时保留自然呼吸间隙 */
+export function trimSilenceBounds(
+  data: Float32Array,
+  sampleRate: number,
+  threshold = 0.012,
+): { startSec: number; durationSec: number } {
+  const totalSec = data.length / Math.max(1, sampleRate);
+  if (data.length === 0 || totalSec <= 0.08) return { startSec: 0, durationSec: totalSec };
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < data.length; i++) {
+    if (Math.abs(data[i]) > threshold) {
+      if (first === -1) first = i;
+      last = i;
+    }
+  }
+  if (first === -1 || last <= first) return { startSec: 0, durationSec: totalSec };
+  const startSec = Math.max(0, first / sampleRate - 0.02);
+  const endSec = Math.min(totalSec, last / sampleRate + 0.035);
+  const durationSec = endSec - startSec;
+  if (durationSec < 0.05) return { startSec: 0, durationSec: totalSec };
+  return { startSec, durationSec };
 }
 
 export class AudioDirector {
@@ -25,12 +74,15 @@ export class AudioDirector {
   private master: GainNode | null = null;
   private voiceManifest: Record<string, string> | null = null;
   private textManifest: Record<string, string> | null = null;
+  private seqManifest: Record<string, string> | null = null;
   private buffers = new Map<string, AudioBuffer>();
   private speaking = false;
   private voiceGen = 0;
   private currentSource: AudioBufferSourceNode | null = null;
   private gapTimer: ReturnType<typeof setTimeout> | null = null;
   private cancelWait: (() => void) | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private lastSfxAt = new Map<SfxName, number>();
   sfxOn = true;
   voiceOn = true;
 
@@ -70,15 +122,20 @@ export class AudioDirector {
         this.textManifest = Object.fromEntries(
           Object.entries(data.texts ?? {}).map(([k, v]) => [k, `${base}${v}`]),
         );
+        this.seqManifest = Object.fromEntries(
+          Object.entries(data.seqs ?? {}).map(([k, v]) => [k, `${base}${v}`]),
+        );
       } else {
         this.voiceManifest = Object.fromEntries(
           Object.entries(raw as Record<string, string>).map(([k, v]) => [k, `${base}${v}`]),
         );
         this.textManifest = null;
+        this.seqManifest = null;
       }
     } catch {
       this.voiceManifest = null;
       this.textManifest = null;
+      this.seqManifest = null;
     }
   }
 
@@ -139,8 +196,48 @@ export class AudioDirector {
     }
   }
 
+  /** 柔和滤波白噪声：用于火苗呼噗声与卡通爆米花炸响 */
+  private noiseBurst(
+    start: number,
+    dur: number,
+    gainPeak: number,
+    filterFreq: number,
+    filterType: BiquadFilterType = 'bandpass',
+    q = 1.6,
+  ): void {
+    if (!this.ctx || !this.master || !this.ctx.createBuffer || !this.ctx.createBiquadFilter) return;
+    if (!this.noiseBuf) {
+      const len = Math.max(1, Math.floor(this.ctx.sampleRate * 0.35));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+      this.noiseBuf = buf;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.setValueAtTime(filterFreq, start);
+    filter.Q.value = q;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(gainPeak, start + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+    src.connect(filter);
+    filter.connect(g);
+    g.connect(this.master);
+    src.start(start);
+    src.stop(start + dur + 0.02);
+  }
+
   sfx(name: SfxName): void {
     if (!this.sfxOn || !this.ctx || !this.master) return;
+    if (THROTTLED_SFX.has(name)) {
+      const now = Date.now();
+      const prev = this.lastSfxAt.get(name) ?? -1e9;
+      if (now - prev < 65) return;
+      this.lastSfxAt.set(name, now);
+    }
     const d = this.speaking ? 0.22 : 1;
     const t = this.ctx.currentTime;
 
@@ -182,6 +279,55 @@ export class AudioDirector {
         this.tone(440, t, 0.15, 0.16 * d, 'sine', undefined, true);
         this.tone(659.25, t + 0.1, 0.22, 0.18 * d, 'sine', undefined, true);
         break;
+      case 'shootPea':
+        // 豆芽/双管/三头：轻快气泡“啵!”
+        this.tone(540, t, 0.075, 0.13 * d, 'sine', 250);
+        break;
+      case 'shootRapid':
+        // 连发菇/喷喷菇：俏皮小“噗!”
+        this.tone(680, t, 0.05, 0.1 * d, 'sine', 360);
+        break;
+      case 'shootIce':
+        // 冰豆/霜铃：清脆冰晶叮铃~
+        this.tone(1240, t, 0.095, 0.11 * d, 'sine', 980, true);
+        this.tone(1660, t + 0.03, 0.09, 0.07 * d, 'sine', 1320);
+        break;
+      case 'shootFire':
+        // 火苗/火炬木：暖火“呼噗!”
+        this.tone(240, t, 0.11, 0.1 * d, 'triangle', 140);
+        this.noiseBurst(t, 0.11, 0.08 * d, 920, 'bandpass', 1.4);
+        break;
+      case 'shootVolt':
+        // 电光豆：卡通电火花“滋哔!”
+        this.tone(920, t, 0.045, 0.09 * d, 'triangle', 1480);
+        this.tone(1320, t + 0.035, 0.055, 0.08 * d, 'triangle', 680);
+        break;
+      case 'shootPierce':
+        // 签签豆：利落竹签“嗖!”
+        this.tone(980, t, 0.085, 0.1 * d, 'sine', 420);
+        this.noiseBurst(t, 0.06, 0.045 * d, 2400, 'bandpass', 2.2);
+        break;
+      case 'shootPunch':
+        // 拳拳豆：弹力“咚啪!”重拳
+        this.tone(230, t, 0.095, 0.15 * d, 'triangle', 85);
+        this.tone(420, t + 0.015, 0.05, 0.08 * d, 'sine', 180);
+        break;
+      case 'shootBounce':
+        // 弹力豆：橡胶球“boing~”
+        this.tone(360, t, 0.11, 0.12 * d, 'sine', 760);
+        break;
+      case 'boom':
+        // 爆米花/炸弹：柔和饱满“砰嘭!”
+        this.tone(175, t, 0.24, 0.22 * d, 'sine', 48);
+        this.noiseBurst(t, 0.22, 0.14 * d, 480, 'lowpass', 0.9);
+        break;
+      case 'boomIce':
+        // 寒冰炸弹：冰爆叮咣清响
+        this.tone(220, t, 0.2, 0.16 * d, 'sine', 70);
+        [1046.5, 1318.5, 1568].forEach((f, i) => {
+          this.tone(f, t + i * 0.03, 0.22, 0.1 * d, 'sine', undefined, true);
+        });
+        break;
     }
   }
 
@@ -192,6 +338,12 @@ export class AudioDirector {
     const v: Voice = typeof voice === 'string' ? { text: voice } : voice;
     this.stopVoice();
     const gen = this.voiceGen;
+
+    const seqKey = v.atoms && v.atoms.length > 1 ? v.atoms.join('|') : '';
+    if (seqKey && this.seqManifest?.[seqKey]) {
+      void this.playSequence([this.seqManifest[seqKey]], gen);
+      return;
+    }
 
     if (v.text && this.textManifest?.[v.text]) {
       void this.playSequence([this.textManifest[v.text]], gen);
@@ -217,10 +369,13 @@ export class AudioDirector {
       }
       if (gen !== this.voiceGen) return;
 
-      for (const url of urls) {
+      const decoded = await Promise.all(urls.map((u) => this.buffer(u)));
+      if (gen !== this.voiceGen) return;
+
+      const isMulti = urls.length > 1;
+      for (const buf of decoded) {
         if (gen !== this.voiceGen) return;
-        const buf = await this.buffer(url);
-        if (!buf || gen !== this.voiceGen) continue;
+        if (!buf) continue;
 
         await new Promise<void>((resolve) => {
           if (gen !== this.voiceGen || !this.ctx || !this.master) {
@@ -245,16 +400,21 @@ export class AudioDirector {
 
           src.onended = () => {
             if (this.currentSource === src) this.currentSource = null;
-            if (gen !== this.voiceGen) {
-              finish();
-              return;
-            }
-            this.gapTimer = setTimeout(() => {
-              this.gapTimer = null;
-              finish();
-            }, 20);
+            finish();
           };
-          src.start();
+
+          if (typeof buf.getChannelData === 'function' && buf.numberOfChannels > 0) {
+            const { startSec, durationSec } = trimSilenceBounds(buf.getChannelData(0), buf.sampleRate);
+            if (isMulti) {
+              src.start(0, startSec, durationSec);
+            } else if (startSec > 0.06) {
+              src.start(0, startSec);
+            } else {
+              src.start();
+            }
+          } else {
+            src.start();
+          }
         });
       }
     } finally {

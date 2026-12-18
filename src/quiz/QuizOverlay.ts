@@ -329,15 +329,29 @@ export class QuizOverlay {
         }
       });
     } else if (v.kind === 'slots') {
-      const w = 150, h = 150;
-      const g = this.scene.add.graphics();
-      g.fillStyle(0xffffff, 1);
-      g.fillRoundedRect(-w / 2, -h / 2, w, h, 24);
-      g.lineStyle(6, 0x4aa8e0, 1);
-      g.strokeRoundedRect(-w / 2, -h / 2, w, h, 24);
-      c.add(g);
-      c.add(label(this.scene, 0, 0, v.labels[0] ?? '□', 60, '#8fa8b8'));
-      this.slotRect = new Phaser.Geom.Rectangle(cx - w / 2, cy - h / 2, w, h);
+      const labels = v.labels.length ? v.labels : ['□'];
+      const count = labels.length;
+      const boxW = count === 1 ? 148 : 126;
+      const boxH = count === 1 ? 148 : 126;
+      const gap = boxW + 26;
+      this.slotRect = null;
+      labels.forEach((txt, i) => {
+        const sx = (i - (count - 1) / 2) * gap;
+        const isBlank = txt === '□';
+        const g = this.scene.add.graphics();
+        g.fillStyle(isBlank ? 0xffffff : 0xf4fbf0, 1);
+        g.fillRoundedRect(sx - boxW / 2, -boxH / 2, boxW, boxH, 24);
+        g.lineStyle(6, isBlank ? 0x4aa8e0 : 0x8dd158, 1);
+        g.strokeRoundedRect(sx - boxW / 2, -boxH / 2, boxW, boxH, 24);
+        c.add(g);
+        c.add(
+          label(this.scene, sx, 0, txt, isBlank ? 60 : 56, isBlank ? '#8fa8b8' : '#3a2d1f')
+            .setFontStyle('bold'),
+        );
+        if (isBlank || !this.slotRect) {
+          this.slotRect = new Phaser.Geom.Rectangle(cx + sx - boxW / 2, cy - boxH / 2, boxW, boxH);
+        }
+      });
     } else if (v.kind === 'shape') {
       c.add(this.drawShape(v.shape, v.color ?? 0x4aa8e0, 74));
     } else if (v.kind === 'clock') {

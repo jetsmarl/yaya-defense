@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AudioDirector } from '../src/audio/AudioDirector';
+import { AudioDirector, trimSilenceBounds } from '../src/audio/AudioDirector';
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -88,5 +88,108 @@ describe('AudioDirector 严格单通道防打架', () => {
 
     dir.stopVoice();
     expect(dir.isSpeaking).toBe(false);
+  });
+
+  it('十种植物发射与爆炸音效均可正常合成且自带 65ms 节流防刷屏', () => {
+    let oscStarted = 0;
+    let noiseStarted = 0;
+    class FakeAudioContext {
+      state = 'running';
+      currentTime = 1;
+      sampleRate = 24000;
+      destination = {};
+      createGain() {
+        return {
+          gain: { value: 1, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect() {},
+        };
+      }
+      createOscillator() {
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} },
+          connect() {},
+          start() { oscStarted++; },
+          stop() {},
+        };
+      }
+      createBuffer(_ch: number, len: number) {
+        return { getChannelData: () => new Float32Array(len) } as unknown as AudioBuffer;
+      }
+      createBufferSource() {
+        return { buffer: null, connect() {}, start() { noiseStarted++; }, stop() {} };
+      }
+      createBiquadFilter() {
+        return { type: 'bandpass', frequency: { setValueAtTime() {} }, Q: { value: 1 }, connect() {} };
+      }
+    }
+
+    vi.stubGlobal('window', { AudioContext: FakeAudioContext });
+    const dir = new AudioDirector();
+    dir.unlock();
+
+    const names = [
+      'shootPea', 'shootRapid', 'shootIce', 'shootFire', 'shootVolt',
+      'shootPierce', 'shootPunch', 'shootBounce', 'boom', 'boomIce',
+    ] as const;
+    for (const s of names) dir.sfx(s);
+    const afterFirstPass = oscStarted;
+    expect(afterFirstPass).toBeGreaterThanOrEqual(10);
+    expect(noiseStarted).toBeGreaterThanOrEqual(3); // shootFire + shootPierce + boom
+
+    // 同一帧内重复连发应被 65ms 节流拦截，避免同时种十株豆芽刺耳叠爆
+    dir.sfx('shootPea');
+    dir.sfx('shootPea');
+    expect(oscStarted).toBe(afterFirstPass);
+  });
+
+  it('trimSilenceBounds 自动裁掉原子语音前后 1.4s 静音并保留自然呼吸', () => {
+    const sr = 24000;
+    const pcm = new Float32Array(sr * 2); // 2.0s 总长
+    for (let i = Math.floor(sr * 0.25); i < Math.floor(sr * 0.65); i++) {
+      pcm[i] = 0.25;
+    }
+    const { startSec, durationSec } = trimSilenceBounds(pcm, sr);
+    expect(startSec).toBeCloseTo(0.23, 2);
+    expect(durationSec).toBeCloseTo(0.455, 2);
+  });
+
+  it('多原子题干命中 manifest.seqs 时优先直接播放完整句 MP3', async () => {
+    const fetched: string[] = [];
+    class FakeAudioContext {
+      state = 'running';
+      currentTime = 0;
+      destination = {};
+      createGain() {
+        return { gain: { value: 1 }, connect() {} };
+      }
+      createBufferSource() {
+        return { buffer: null, onended: null, connect() {}, disconnect() {}, start() {}, stop() {} };
+      }
+      async resume() {}
+      async decodeAudioData() { return {} as AudioBuffer; }
+    }
+    vi.stubGlobal('window', { AudioContext: FakeAudioContext });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      fetched.push(url);
+      if (url.endsWith('manifest.json')) {
+        return {
+          ok: true,
+          json: async () => ({
+            atoms: { n_10: 'n_10.mp3', and: 'and.mp3', n_5: 'n_5.mp3', q_which_bigger_suffix: 'q.mp3' },
+            texts: {},
+            seqs: { 'n_10|and|n_5|q_which_bigger_suffix': 'seq_10_5.mp3' },
+          }),
+        };
+      }
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) };
+    }));
+
+    const dir = new AudioDirector();
+    await dir.loadManifest('assets/voice/');
+    dir.speak({ atoms: ['n_10', 'and', 'n_5', 'q_which_bigger_suffix'], text: '10 和 5,哪个大?' });
+    await flush();
+    expect(fetched).toContain('assets/voice/seq_10_5.mp3');
+    expect(fetched).not.toContain('assets/voice/n_10.mp3');
   });
 });

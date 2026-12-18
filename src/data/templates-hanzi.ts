@@ -230,15 +230,15 @@ function choose(rng: Rng, answer: Option, pool: Option[], count: number): Option
 
 const optCount = (lv: Level): number => (lv === 1 ? 2 : lv === 2 ? 3 : 4);
 
-/** 大号汉字(低阶带拼音支撑) */
-const hanziVisual = (c: string, lv: Level): Visual => ({
-  kind: 'hanzi', chars: [c], showPinyin: lv <= 2,
+/** 大号汉字(低阶可控制是否带拼音支撑，读音题不能泄题) */
+const hanziVisual = (c: string, lv: Level, allowPinyin = true): Visual => ({
+  kind: 'hanzi', chars: [c], showPinyin: allowPinyin && lv <= 2,
 });
 /** 有图就上图,没图就上大号字 */
-function supportVisual(h: Hanzi, lv: Level): Visual {
+function supportVisual(h: Hanzi, lv: Level, allowPinyin = true): Visual {
   const pic = HANZI_EMOJI[h.char];
   if (pic && lv <= 2) return { kind: 'emojiRow', cells: [pic] };
-  return hanziVisual(h.char, lv);
+  return hanziVisual(h.char, lv, allowPinyin);
 }
 
 // ══════════════════════════ 典型错误生成 ══════════════════════════
@@ -651,7 +651,7 @@ function wholeItem(rng: Rng, seq: number, lv: Level): Omit<Item, 'id' | 'skill' 
   return {
     kind: 'choice',
     stem: say(['q_char_read'], '这个字读什么?'),
-    visual: supportVisual(h, lv),
+    visual: supportVisual(h, lv, false),
     options: choose(rng, wOpt2(target), cands, optCount(lv)),
     answer: `p${target}`,
     hint: say(['hint_whole'], '它不用拼,一口读出来'),
@@ -803,7 +803,7 @@ function blendItem(rng: Rng, seq: number, lv: Level): Omit<Item, 'id' | 'skill' 
       const meds = ['i', 'u', 'ü'].filter((m) => m !== s.medial);
       return {
         kind: 'choice',
-        stem: say(['q_missing_medial'], '中间少了哪个音?'),
+        stem: say([`han_${three.char}`, 'q_missing_medial'], `「${three.char}」的拼音中间少了哪个音?`),
         visual: { kind: 'slots', labels: [s.initial, '□', tail] },
         options: choose(rng,
           { id: `p${s.medial}`, text: s.medial, voice: say([`py_${s.medial}`], FINAL_SOUND[s.medial]) },
@@ -824,7 +824,7 @@ function blendItem(rng: Rng, seq: number, lv: Level): Omit<Item, 'id' | 'skill' 
     );
     return {
       kind: 'choice',
-      stem: say(['q_missing_initial'], '前面少了哪个声母?'),
+      stem: say([`han_${two.char}`, 'q_missing_initial'], `「${two.char}」的拼音前面少了哪个声母?`),
       visual: { kind: 'slots', labels: ['□', ts.final] },
       options: choose(rng,
         { id: `p${ts.initial}`, text: ts.initial, voice: say([`py_${ts.initial}`], INITIAL_SOUND[ts.initial]) },
@@ -910,7 +910,7 @@ function syllableItem(rng: Rng, seq: number, lv: Level): Omit<Item, 'id' | 'skil
         .map((f) => ({ id: `p${f}`, text: f, voice: say([`py_${f}`], FINAL_SOUND[f] ?? f) }));
       return {
         kind: 'choice',
-        stem: say(['q_final_missing'], '后面少了哪个韵母?'),
+        stem: say([`han_${h.char}`, 'q_final_missing'], `「${h.char}」的拼音后面少了哪个韵母?`),
         visual: { kind: 'slots', labels: [s.initial, '□'] },
         options: choose(rng,
           { id: `p${wf}`, text: wf, voice: say([`py_${s.final}`], FINAL_SOUND[s.final] ?? wf) },
@@ -927,7 +927,7 @@ function syllableItem(rng: Rng, seq: number, lv: Level): Omit<Item, 'id' | 'skil
     );
     return {
       kind: 'choice',
-      stem: say(['q_missing_initial'], '前面少了哪个声母?'),
+      stem: say([`han_${h.char}`, 'q_missing_initial'], `「${h.char}」的拼音前面少了哪个声母?`),
       visual: { kind: 'slots', labels: ['□', writtenFinal(s.final, s.initial)] },
       options: choose(rng,
         { id: `p${s.initial}`, text: s.initial, voice: say([`py_${s.initial}`], INITIAL_SOUND[s.initial]) },
@@ -997,7 +997,7 @@ const varCharToPinyin: HanVariant = (rng, lv, h, seq) => {
   return {
     kind: 'choice',
     stem: say(['q_char_read'], '这个字读什么?'),
-    visual: supportVisual(h, lv),
+    visual: supportVisual(h, lv, false),
     options: choose(rng, pOpt(h.pinyin), [...cands, ...more], optCount(lv)),
     answer: `p${h.pinyin}`,
     hint: say(['hint_say_slow'], '慢慢读一遍,先读声母再读韵母'),
@@ -1070,7 +1070,7 @@ const varListenToChar: HanVariant = (rng, lv, h, seq) => {
 const varMatchChar: HanVariant = (rng, lv, h, seq) => {
   void seq;
   const group = CONFUSE_HANZI.find((g) => g.includes(h.char));
-  const shape = (group ?? []).filter((c) => c !== h.char);
+  const shape = (group ?? []).filter((c) => c !== h.char && HANZI_MAP[c]?.pinyin !== h.pinyin);
   const near = confuseChars(h, rng, true).map((x) => x.char);
   const cands = [...shape, ...near].map(cOpt);
   if (lv === 5) {
@@ -1144,14 +1144,14 @@ const varOddRead: HanVariant = (rng, lv, h, seq) => {
   const n = lv <= 2 ? 2 : 3;
   const same = rng.sample(chars, n).map(cOpt);
   if (lv === 5) {
-    const others = confuseChars(h, rng, true).map((x) => cOpt(x.char));
+    const threeSame = rng.sample(chars, 3).map(cOpt);
     return {
       kind: 'choice',
-      stem: say([`han_${h.char}`, 'q_odd_read'], `哪个字的读音和 ${h.pinyin} 不一样?`),
-      options: choose(rng, cOpt(h.char), others, 4),
+      stem: say([`han_${chars[0]}`, 'q_odd_read'], `哪个字的读音和 ${py} 不一样?`),
+      options: rng.shuffle([cOpt(h.char), ...threeSame]),
       answer: `c${h.char}`,
       hint: say(['hint_homophone'], '读音一样的放一起,不一样的挑出来'),
-      explain: say([`han_${h.char}`, 'explain_read', `han_${h.char}`], `${h.char} 读 ${h.pinyin}`),
+      explain: say([`han_${h.char}`, 'explain_read', `han_${h.char}`], `别的都读 ${py},只有 ${h.char} 读 ${h.pinyin}`),
       distractorTags: ['同音字与近音字混淆'],
     };
   }
@@ -1237,11 +1237,12 @@ function confuseItem(rng: Rng, seq: number, lv: Level): Omit<Item, 'id' | 'skill
   const word = WORD_OF[target];
   if (lv === 6 && word) {
     const labels = [...word].map((c) => (c === target ? '□' : c));
-    const worded = others.filter((c) => WORD_OF[c]);
-    const pool = [...worded, ...others, ...fill].map(cOpt);
+    const diffTone = (c: string) => !HANZI_MAP[c] || !th || HANZI_MAP[c].pinyin !== th.pinyin;
+    const worded = others.filter((c) => WORD_OF[c] && diffTone(c));
+    const pool = [...worded, ...others.filter(diffTone), ...fill].map(cOpt);
     return {
       kind: 'choice',
-      stem: say(['q_word_fill'], '这个词里缺了哪个字?'),
+      stem: say([`w_${word}`, 'q_word_fill'], `「${word}」里缺了哪个字?`),
       visual: { kind: 'slots', labels },
       options: choose(rng, cOpt(target), pool, 4),
       answer: `c${target}`,
@@ -1290,11 +1291,11 @@ function antonymItem(rng: Rng, seq: number, lv: Level, reverse: boolean): Omit<I
 function quantifierItem(rng: Rng, seq: number, lv: Level, reverse: boolean): Omit<Item, 'id' | 'skill' | 'level'> {
   const [q, noun, pic] = rot(QUANTIFIERS, seq, (lv - 1) * 3);
   const cls = QUANT_CLASS.find((g) => g.includes(q)) ?? [];
-  const near = cls.filter((x) => x !== q);
-  const far = QUANTIFIERS.map((x) => x[0]).filter((x) => x !== q && !near.includes(x));
+  const near = cls.filter((x) => x !== q && !(noun === '羊' && x === '只'));
+  const far = QUANTIFIERS.map((x) => x[0]).filter((x) => x !== q && !near.includes(x) && !(noun === '羊' && x === '只'));
 
   if (reverse) {
-    const others = QUANTIFIERS.filter((x) => x[0] !== q);
+    const others = QUANTIFIERS.filter((x) => x[0] !== q && !(q === '只' && x[1] === '羊'));
     return {
       kind: 'choice',
       stem: say([`han_一`, `han_${q}`, 'q_quant_thing'], `一${q}说的是哪一个?`),

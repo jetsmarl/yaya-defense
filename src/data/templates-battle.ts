@@ -49,21 +49,21 @@ function fit(v: number, lv: Level): number | null {
   return v <= cap ? v : null;
 }
 
-/** 快照计数 → battle 视觉(排排摆可点数,最多取前两类) */
+/** 快照计数 → battle 视觉(排排摆可点数,不截断任何种类保证与数量严格一致) */
 function battleVisual(
   snap: BattleSnapshot,
   side: 'plants' | 'zombies' | 'both',
   mode: 'count' | 'compare' = 'count',
   formula?: string,
 ): Visual {
-  const top = (m: Record<string, number>, n: number) =>
-    Object.entries(m).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1]).slice(0, n)
+  const allEntries = (m: Record<string, number>) =>
+    Object.entries(m).filter(([, c]) => c > 0).sort((a, b) => b[1] - a[1])
       .map(([id, c]) => ({ id, n: c }));
   return {
     kind: 'battle',
     mode,
-    plants: side === 'zombies' ? [] : top(snap.plantsByType, 2),
-    zombies: side === 'plants' ? [] : top(snap.zombiesByType, 2),
+    plants: side === 'zombies' ? [] : allEntries(snap.plantsByType),
+    zombies: side === 'plants' ? [] : allEntries(snap.zombiesByType),
     formula,
   };
 }
@@ -74,18 +74,25 @@ const TEMPLATE_LIST: BattleTemplate[] = [
     skill: 'math.count',
     levels: [1, 2, 3, 4, 5, 6],
     gen: (rng, lv, snap) => {
-      const n = fit(snap.zombiesAlive, lv) ?? fit(snap.plantsAlive, lv);
-      if (n === null) return null;
-      const zombies = snap.zombiesAlive > 0;
+      const zN = fit(snap.zombiesAlive, lv);
+      const pN = fit(snap.plantsAlive, lv);
+      const useZombie = zN !== null && zN <= 16;
+      const usePlant = !useZombie && pN !== null && pN <= 16;
+      if (!useZombie && !usePlant) return null;
+      const n = (useZombie ? zN : pN)!;
+      const sideTotal = Object.values(useZombie ? snap.zombiesByType : snap.plantsByType)
+        .filter((c) => c > 0)
+        .reduce((s, c) => s + c, 0);
+      if (sideTotal !== n) return null;
       return {
         kind: 'choice',
-        stem: say([zombies ? 'b_count_zombies' : 'b_count_plants'], zombies ? '数一数,草坪上有几只僵尸?' : '数一数,草坪上种了几棵植物?'),
-        visual: battleVisual(snap, zombies ? 'zombies' : 'plants', 'count', `一共 ${n} ${zombies ? '只' : '棵'}`),
+        stem: say([useZombie ? 'b_count_zombies' : 'b_count_plants'], useZombie ? '数一数,草坪上有几只僵尸?' : '数一数,草坪上种了几棵植物?'),
+        visual: battleVisual(snap, useZombie ? 'zombies' : 'plants', 'count'),
         options: numericOptions(rng, n, optCount(lv), 2),
         answer: `n${n}`,
         hint: say(['hint_count_slow'], '用手指一只一只点着数,点过的会标数字'),
-        explain: say(['answer_total_is', `n_${n}`, zombies ? 'b_zhi_zombie' : 'b_ke_plant'],
-          `一共是 ${n} ${zombies ? '只' : '棵'}`),
+        explain: say(['answer_total_is', `n_${n}`, useZombie ? 'b_zhi_zombie' : 'b_ke_plant'],
+          `一共是 ${n} ${useZombie ? '只' : '棵'}`),
         distractorTags: ['漏数', '重数'],
       };
     },
@@ -96,22 +103,22 @@ const TEMPLATE_LIST: BattleTemplate[] = [
     gen: (rng, lv, snap) => {
       const zm = Object.entries(snap.zombiesByType).filter(([, c]) => c > 0);
       const pm = Object.entries(snap.plantsByType).filter(([, c]) => c > 0);
-      const pickList = zm.length ? zm : pm;
-      if (!pickList.length) return null;
-      const [id, c] = rng.pick(pickList);
-      const n = fit(c, lv);
-      if (n === null) return null;
-      const isZombie = zm.length > 0;
+      const useZombie = snap.zombiesAlive > 0 && snap.zombiesAlive <= 16 && zm.length > 0;
+      const usePlant = !useZombie && snap.plantsAlive > 0 && snap.plantsAlive <= 16 && pm.length > 0;
+      if (!useZombie && !usePlant) return null;
+      const valid = (useZombie ? zm : pm).filter(([, c]) => fit(c, lv) !== null);
+      if (!valid.length) return null;
+      const [id, n] = rng.pick(valid);
       return {
         kind: 'choice',
-        stem: say(['b_count_type_pre', isZombie ? zombieAtom(id) : plantAtom(id), isZombie ? 'b_count_type_zombie_suf' : 'b_count_type_plant_suf'],
-          `数一数,${isZombie ? zombieName(id) : plantName(id)}有几${isZombie ? '只' : '棵'}?`),
-        visual: battleVisual(snap, isZombie ? 'zombies' : 'plants'),
+        stem: say(['b_count_type_pre', useZombie ? zombieAtom(id) : plantAtom(id), useZombie ? 'b_count_type_zombie_suf' : 'b_count_type_plant_suf'],
+          `数一数,${useZombie ? zombieName(id) : plantName(id)}有几${useZombie ? '只' : '棵'}?`),
+        visual: battleVisual(snap, useZombie ? 'zombies' : 'plants'),
         options: numericOptions(rng, n, optCount(lv), 2),
         answer: `n${n}`,
         hint: say(['hint_count_slow'], '只数这一种,别的不要数进去'),
-        explain: say([isZombie ? zombieAtom(id) : plantAtom(id), 'answer_total_is', `n_${n}`],
-          `${isZombie ? zombieName(id) : plantName(id)}一共 ${n}${isZombie ? '只' : '棵'}`),
+        explain: say([useZombie ? zombieAtom(id) : plantAtom(id), 'answer_total_is', `n_${n}`],
+          `${useZombie ? zombieName(id) : plantName(id)}一共 ${n}${useZombie ? '只' : '棵'}`),
         distractorTags: ['分类计数混淆'],
       };
     },
@@ -125,7 +132,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       const attacker = Object.entries(snap.killedByPlant).filter(([id, c]) => c > 0 && plantAttacks(id))
         .sort((a, b) => b[1] - a[1])[0];
       let a: number, b: number;
-      const cap = capFor(lv);
+      const cap = lv <= 4 ? Math.min(16, capFor(lv)) : capFor(lv);
       if (attacker && attacker[1] >= 1 && attacker[1] < cap) {
         a = attacker[1];
         const rest = snap.zombiesKilled - a;
@@ -138,7 +145,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       const pid = attacker?.[0] ?? snap.heroPlant;
       return {
         kind: 'choice',
-        stem: say([plantAtom(pid), 'b_kill_first', `n_${a}`, 'b_kill_and_plant', 'b_kill_by', `n_${b}`, 'b_kill_sum_q'],
+        stem: say([plantAtom(pid), 'b_kill_first', `n_${a}`, 'b_kill_then', `n_${b}`, 'b_kill_sum_q'],
           `${plantName(pid)}先打倒了 ${a} 个僵尸,又打倒了 ${b} 个,一共打倒几个?`),
         visual: {
           kind: 'battle',
@@ -168,14 +175,14 @@ const TEMPLATE_LIST: BattleTemplate[] = [
     skill: 'math.sub',
     levels: [1, 2, 3, 4, 5, 6],
     gen: (rng, lv, snap) => {
-      const cap = capFor(lv);
+      const cap = lv <= 4 ? Math.min(16, capFor(lv)) : capFor(lv);
       // 情境 A:僵尸吃掉了植物
       if (snap.plantsEaten >= 1 && snap.plantsAlive >= 0) {
         const had = snap.plantsEaten + snap.plantsAlive;
         if (had <= cap) {
           return {
             kind: 'choice',
-            stem: say(['b_sub_had', `n_${had}`, 'b_ke_plant', 'b_sub_eaten', `n_${snap.plantsEaten}`, 'b_sub_left_q'],
+            stem: say(['b_sub_had', `n_${had}`, 'b_sub_eaten', `n_${snap.plantsEaten}`, 'b_sub_left_q'],
               `原来有 ${had} 棵植物,僵尸吃掉了 ${snap.plantsEaten} 棵,还剩几棵?`),
             visual: {
               kind: 'battle',
@@ -200,7 +207,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       if (snap.zombiesKilled >= 1 && had <= cap && snap.zombiesAlive >= 0) {
         return {
           kind: 'choice',
-          stem: say(['b_sub_z_had', `n_${had}`, 'b_zhi_zombie', 'b_sub_z_killed', `n_${snap.zombiesKilled}`, 'b_sub_z_left_q'],
+          stem: say(['b_sub_z_had', `n_${had}`, 'b_sub_z_killed', `n_${snap.zombiesKilled}`, 'b_sub_z_left_q'],
             `草坪上原来有 ${had} 只僵尸,你打倒了 ${snap.zombiesKilled} 只,还剩几只?`),
           visual: {
             kind: 'battle',
@@ -224,7 +231,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       const b = rng.int(1, a - 1);
       return {
         kind: 'choice',
-        stem: say(['b_sub_z_had', `n_${a}`, 'b_zhi_zombie', 'b_sub_z_killed', `n_${b}`, 'b_sub_z_left_q'],
+        stem: say(['b_sub_z_had', `n_${a}`, 'b_sub_z_killed', `n_${b}`, 'b_sub_z_left_q'],
           `草坪上原来有 ${a} 只僵尸,你打倒了 ${b} 只,还剩几只?`),
         visual: {
           kind: 'battle',
@@ -251,12 +258,13 @@ const TEMPLATE_LIST: BattleTemplate[] = [
     levels: [1, 2, 3, 4, 5, 6],
     gen: (rng, lv, snap) => {
       const p = snap.plantsAlive, z = snap.zombiesAlive;
-      if (p >= 1 && z >= 1 && p !== z && p + z <= capFor(lv) * 2) {
+      const cap = Math.min(12, capFor(lv));
+      if (p >= 1 && z >= 1 && p !== z && p <= cap && z <= cap) {
         const biggerZombie = z > p;
         return {
           kind: 'choice',
-          stem: say(['b_plant', 'b_and_word', 'b_zombie', 'b_cmp_plant_zombie'], '植物和僵尸,哪一边多?'),
-          visual: battleVisual(snap, 'both', 'compare', `${p} 棵植物  vs  ${z} 只僵尸`),
+          stem: say(['b_cmp_plant_zombie'], '植物和僵尸,哪一边多?'),
+          visual: battleVisual(snap, 'both', 'compare'),
           options: [
             { id: 'plant', text: '植物多', art: plantKey(snap.heroPlant), voice: say(['b_plant', 'b_more_word'], '植物多') },
             { id: 'zombie', text: '僵尸多', art: zombieKey(snap.heroZombie), voice: say(['b_zombie', 'b_more_word'], '僵尸多') },
@@ -268,13 +276,13 @@ const TEMPLATE_LIST: BattleTemplate[] = [
           distractorTags: ['只比个头不比数量'],
         };
       }
-      // 按类型比:哪种植物种得多
+      // 按类型比:展示哪两种植物就只让孩子在这两种里选
       const pm = Object.entries(snap.plantsByType).filter(([, c]) => c > 0);
       if (pm.length >= 2) {
         const sorted = pm.sort((a, b) => b[1] - a[1]);
         const [topId, topN] = sorted[0];
-        if (sorted[1][1] !== topN && topN <= capFor(lv)) {
-          const others = rng.sample(sorted.slice(1).map(([id]) => id), 2);
+        const [secondId, secondN] = sorted[1];
+        if (secondN !== topN && topN <= cap && secondN <= cap) {
           return {
             kind: 'choice',
             stem: say(['b_cmp_which_plant_more'], '哪种植物种得多?'),
@@ -285,7 +293,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
               zombies: [],
               groups: sorted.slice(0, 2).map(([id, c]) => ({ art: plantKey(id), n: c })),
             },
-            options: rng.shuffle([topId, ...others]).map((id) => ({
+            options: rng.shuffle([topId, secondId]).map((id) => ({
               id: `p_${id}`, text: plantName(id), art: plantKey(id), voice: say([plantAtom(id)], plantName(id)),
             })),
             answer: `p_${topId}`,
@@ -336,8 +344,8 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       const missing = cost - have;
       return {
         kind: 'choice',
-        stem: say(['b_word_sun_have', `n_${have}`, 'b_sun_unit', 'b_word_sun_plant_cost', plantAtom(pid), 'b_word_sun_need', `n_${cost}`, 'b_word_sun_missing_q'],
-          `你有 ${have} 个阳光,种一株${plantName(pid)}要 ${cost} 个,还差几个阳光?`),
+        stem: say(['b_word_sun_have', `n_${have}`, 'b_word_sun_plant_cost', plantAtom(pid), 'b_word_sun_need', `n_${cost}`, 'b_word_sun_gap_q'],
+          `你有 ${have} 个阳光,种一株${plantName(pid)}要 ${cost} 个,还要几个阳光才够?`),
         visual: {
           kind: 'battle',
           mode: 'cost',
@@ -367,7 +375,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
         const empty = total - snap.plantsAlive;
         return {
           kind: 'choice',
-          stem: say(['b_row', 'b_col_word', `n_${total}`, 'b_ge_cell', 'b_word_planted', `n_${snap.plantsAlive}`, 'b_ke_plant', 'b_word_empty_q'],
+          stem: say(['b_lawn', 'answer_total_is', `n_${total}`, 'b_word_planted', `n_${snap.plantsAlive}`, 'b_word_empty_q'],
             `草坪一共有 ${total} 个格子,已经种了 ${snap.plantsAlive} 棵植物,还有几个空格子?`),
           visual: {
             kind: 'battle',
@@ -389,7 +397,7 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       const b = rng.int(1, Math.max(1, Math.min(cap - a, 5)));
       return {
         kind: 'choice',
-        stem: say(['b_word_zombie_had', `n_${a}`, 'b_zhi_zombie', 'b_word_zombie_come', `n_${b}`, 'b_zhi_zombie', 'b_word_zombie_sum_q'],
+        stem: say(['b_word_zombie_had', `n_${a}`, 'b_word_zombie_come', `n_${b}`, 'b_word_zombie_sum_q'],
           `草坪上有 ${a} 只僵尸,又走来了 ${b} 只,一共有几只?`),
         visual: {
           kind: 'battle',
@@ -421,11 +429,15 @@ const TEMPLATE_LIST: BattleTemplate[] = [
       const col = rng.int(1, snap.cols);
       const askRow = lv <= 3 || rng.bool();
       const range = askRow ? snap.rows : snap.cols;
-      const word = askRow ? 'b_which_row' : 'b_which_col';
+      const target = askRow ? row : col;
+      const distractors = rng.sample(
+        Array.from({ length: range }, (_, i) => i + 1).filter((v) => v !== target),
+        Math.min(optCount(lv), range) - 1,
+      );
       return {
         kind: 'choice',
-        stem: say([plantAtom(snap.heroPlant), 'b_planted_at', 'b_row_no', `n_${row}`, 'b_row_word', 'b_col_no', `n_${col}`, 'b_col_word', word],
-          `把${plantName(snap.heroPlant)}种在第 ${row} 行第 ${col} 列,请问问的是${askRow ? '第几行' : '第几列'}?`),
+        stem: say([plantAtom(snap.heroPlant), askRow ? 'b_space_ask_row' : 'b_space_ask_col'],
+          `看一看草坪,${plantName(snap.heroPlant)}种在${askRow ? '第几行' : '第几列'}?`),
         visual: {
           kind: 'battle',
           mode: 'grid',
@@ -433,11 +445,11 @@ const TEMPLATE_LIST: BattleTemplate[] = [
           zombies: [],
           gridPos: { rows: snap.rows, cols: snap.cols, row, col, art: plantKey(snap.heroPlant) },
         },
-        options: numericOptions(rng, askRow ? row : col, Math.min(4, optCount(lv) + 1), Math.max(1, Math.floor(range / 4))),
-        answer: `n${askRow ? row : col}`,
+        options: rng.shuffle([target, ...distractors]).map(nOpt),
+        answer: `n${target}`,
         hint: say(['hint_row_first'], '先从上往下数行,再从左往右数列'),
-        explain: say([askRow ? 'b_row_no' : 'b_col_no', `n_${askRow ? row : col}`, askRow ? 'b_row_word' : 'b_col_word'],
-          `是第 ${askRow ? row : col}${askRow ? '行' : '列'}`),
+        explain: say([askRow ? 'b_row_no' : 'b_col_no', `n_${target}`, askRow ? 'b_row_word' : 'b_col_word'],
+          `是第 ${target}${askRow ? '行' : '列'}`),
         distractorTags: ['行列颠倒'],
       };
     },
@@ -450,21 +462,22 @@ const TEMPLATE_LIST: BattleTemplate[] = [
     gen: (rng, lv, snap) => {
       const zm = Object.entries(snap.zombiesByType).filter(([, c]) => c > 0);
       const pm = Object.entries(snap.plantsByType).filter(([, c]) => c > 0);
-      const pool = zm.length ? zm : pm;
-      if (!pool.length) return null;
-      const [id, c] = rng.pick(pool.filter(([, n]) => n >= 1 && n <= capFor(lv)));
-      if (!id) return null;
-      const isZombie = zm.length > 0;
+      const useZombie = snap.zombiesAlive > 0 && snap.zombiesAlive <= 16 && zm.length > 0;
+      const usePlant = !useZombie && snap.plantsAlive > 0 && snap.plantsAlive <= 16 && pm.length > 0;
+      if (!useZombie && !usePlant) return null;
+      const valid = (useZombie ? zm : pm).filter(([, n]) => n >= 1 && n <= capFor(lv));
+      if (!valid.length) return null;
+      const [id, c] = rng.pick(valid);
       return {
         kind: 'choice',
-        stem: say(['b_remember_what', isZombie ? zombieAtom(id) : plantAtom(id), 'b_how_many'],
-          `记住刚才的画面!${isZombie ? zombieName(id) : plantName(id)}有几${isZombie ? '只' : '棵'}?`),
-        reveal: { visual: battleVisual(snap, isZombie ? 'zombies' : 'plants'), ms: lv === 1 ? 4200 : lv <= 3 ? 3200 : 2400 },
+        stem: say(['b_remember_what', useZombie ? zombieAtom(id) : plantAtom(id), 'b_how_many'],
+          `记住刚才的画面!${useZombie ? zombieName(id) : plantName(id)}有几${useZombie ? '只' : '棵'}?`),
+        reveal: { visual: battleVisual(snap, useZombie ? 'zombies' : 'plants'), ms: lv === 1 ? 4200 : lv <= 3 ? 3200 : 2400 },
         options: numericOptions(rng, c, optCount(lv), 2),
         answer: `n${c}`,
         hint: say(['hint_recall_picture'], '在脑子里把刚才的画面再看一遍'),
-        explain: say([isZombie ? zombieAtom(id) : plantAtom(id), 'answer_total_is', `n_${c}`, isZombie ? 'b_zhi_zombie' : 'b_ke_plant'],
-          `${isZombie ? zombieName(id) : plantName(id)}一共 ${c}${isZombie ? '只' : '棵'}`),
+        explain: say([useZombie ? zombieAtom(id) : plantAtom(id), 'answer_total_is', `n_${c}`, useZombie ? 'b_zhi_zombie' : 'b_ke_plant'],
+          `${useZombie ? zombieName(id) : plantName(id)}一共 ${c}${useZombie ? '只' : '棵'}`),
         distractorTags: ['工作记忆容量'],
       };
     },

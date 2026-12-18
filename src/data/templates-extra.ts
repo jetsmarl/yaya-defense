@@ -33,7 +33,7 @@ export const EXTRA_TEMPLATES: Template[] = [
     skill: 'math.shape',
     level: lv,
     gen: (rng, seq) => {
-      const poolCount = lv === 1 ? 3 : lv === 2 ? 4 : lv === 3 ? 5 : lv === 4 ? 6 : 7;
+      const poolCount = lv === 1 ? 4 : lv <= 3 ? 5 : lv === 4 ? 6 : 7;
       const pool = SHAPES.slice(0, poolCount);
       // L3 起穿插「图形 ↔ 生活中的物品」连线题（无需认字）
       if (lv >= 3 && seq % 3 === 1) {

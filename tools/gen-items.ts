@@ -12,7 +12,7 @@ import { buildBank } from '../src/data/templates';
 import { buildHanziBank } from '../src/data/templates-hanzi';
 import { makeBattleItem } from '../src/data/templates-battle';
 import { EMPTY_SNAPSHOT, type BattleSnapshot } from '../src/core/battle-types';
-import { atomText } from '../src/data/atoms';
+import { atomText, atomsToSentence } from '../src/data/atoms';
 import { ATOMS_BATTLE, battleAtomText, plantAtom, zombieAtom } from '../src/data/atoms-battle';
 import { CHAPTER_NAMES, LEVELS } from '../src/data/levels';
 import { PLANTS, PLANT_ORDER } from '../src/data/plants';
@@ -120,23 +120,38 @@ const uiPhrases = new Set<string>([
   ...SKIN_NAMES.flatMap((name) => [`恭喜获得${name}`, `小芽芽戴上${name}啦`, `戴上${name}真好看`]),
 ]);
 
-function hashId(text: string): string {
+function hashId(text: string, prefix = 'ui'): string {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) {
     h ^= text.charCodeAt(i);
     h = Math.imul(h, 16777619);
   }
-  return `ui_${(h >>> 0).toString(16).padStart(8, '0')}`;
+  return `${prefix}_${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
 const uiEntries = [...uiPhrases]
   .sort()
-  .map((text) => ({ id: hashId(text), text }));
+  .map((text) => ({ id: hashId(text, 'ui'), text }));
 
-const combined = [...atomEntries, ...uiEntries];
+// 静态题库的多原子题干整句预生成，播放一气呵成不再拼读断续
+const seqPhrases = new Map<string, string>();
+for (const it of bank as Item[]) {
+  if (it.id.startsWith('bt-')) continue;
+  const arr = it.stem.atoms;
+  if (!arr || arr.length <= 1) continue;
+  const seqKey = arr.join('|');
+  if (seqPhrases.has(seqKey)) continue;
+  const sentence = atomsToSentence(arr);
+  if (!sentence.includes('[缺失:')) seqPhrases.set(seqKey, sentence);
+}
+const seqEntries = [...seqPhrases.entries()]
+  .sort((a, b) => a[0].localeCompare(b[0]))
+  .map(([seqKey, text]) => ({ id: hashId(seqKey, 'seq'), seqKey, text }));
+
+const combined = [...atomEntries, ...uiEntries, ...seqEntries];
 
 writeFileSync(resolve(outDir, 'items.json'), JSON.stringify(bank, null, 2));
 writeFileSync(resolve(outDir, 'atoms.json'), JSON.stringify(combined, null, 2));
 
 console.log(`✅ 题库 ${bank.length} 道(含战场采样 ${battleSeen.size} 道),覆盖 ${new Set(bank.map((i) => i.skill)).size} 个知识点`);
-console.log(`✅ 语音条目 ${combined.length} 条(原子 ${atomEntries.length} + 界面 ${uiEntries.length}) → atoms.json`);
+console.log(`✅ 语音条目 ${combined.length} 条(原子 ${atomEntries.length} + 界面 ${uiEntries.length} + 整句 ${seqEntries.length}) → atoms.json`);

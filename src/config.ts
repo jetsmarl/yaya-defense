@@ -12,7 +12,7 @@ export const H = 800;
 export const GRID = {
   cols: 9,
   rows: 5,
-  /** 基准格宽(最近一排) */
+  /** 基准格宽(最近一排，宽屏手机按视口自适应拉宽) */
   cw: 108,
   /** 基准格高(最近一排) */
   ch: 104,
@@ -21,6 +21,29 @@ export const GRID = {
   /** 草坪水平中心 */
   centerX: 664,
 };
+
+const DEFAULT_GRID_CW = 108;
+const DEFAULT_GRID_CENTER_X = 664;
+
+/** 根据实际可视左右安全边界自适应拉宽 9×5 草坪，20:9 手机不留居中窄边 */
+export function fitGridToViewport(left: number, right: number): void {
+  const usable = right - left;
+  if (usable <= W + 24) {
+    GRID.cw = DEFAULT_GRID_CW;
+    GRID.centerX = DEFAULT_GRID_CENTER_X;
+    return;
+  }
+  const lawnLeft = left + 196;
+  const lawnRight = right - 34;
+  GRID.cw = Math.min(168, Math.max(DEFAULT_GRID_CW, Math.floor((lawnRight - lawnLeft) / GRID.cols)));
+  GRID.centerX = Math.round((lawnLeft + lawnRight) / 2);
+}
+
+/** 恢复默认 1280×800 草坪几何基准 */
+export function resetGridLayout(): void {
+  GRID.cw = DEFAULT_GRID_CW;
+  GRID.centerX = DEFAULT_GRID_CENTER_X;
+}
 
 /** 远小近大 */
 export const rowScale = (row: number) => 0.8 + 0.05 * row;

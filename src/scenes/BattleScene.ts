@@ -2,8 +2,9 @@ import Phaser from 'phaser';
 import type { Item, QuizResult, SkillId } from '../core/types';
 import type { BattleSnapshot, PlantTrait, ZombieDef } from '../core/battle-types';
 import {
-  COLORS, EYE_BREAK_MS, FONT, GRID, H, QUIZ_TIME_SCALE, SHIELDS_PER_LEVEL, W,
-  cellAt, cellCenter, cellCorners, colX, plantScale, rowDepth, rowScale, rowTop, zombieScale,
+  COLORS, EYE_BREAK_MS, FONT, GRID, H, SHIELDS_PER_LEVEL, W,
+  cellAt, cellCenter, cellCorners, colX, fitGridToViewport, plantScale, resetGridLayout,
+  rowDepth, rowScale, rowTop, zombieScale,
 } from '../config';
 import { PLANT_ORDER, PLANTS, type PlantId, isUnlocked } from '../data/plants';
 import { ZOMBIES, zombieById } from '../data/zombies';
@@ -18,12 +19,22 @@ import { addPlayTime, playedTodayMs, type SaveStore } from '../core/save';
 import {
   BURST_COMBO, addPassiveSun, award, newEconomy, spend, starsFor, type EconomyState,
 } from '../core/economy';
-import { pickItem, update as updateSkill } from '../core/adaptive';
+import { itemSignature, pickItem, update as updateSkill } from '../core/adaptive';
 import { dueIds, graduated, schedule } from '../core/srs';
-import { audio } from '../audio/AudioDirector';
+import { audio, type SfxName } from '../audio/AudioDirector';
 import { QuizOverlay } from '../quiz/QuizOverlay';
 import { bigButton, emojiText, fitViewportCamera, label, toast, viewportRect } from '../ui/widgets';
 import { bus } from '../core/bus';
+
+const SESSION_ASKED_IDS: string[] = [];
+const SESSION_ASKED_SIGS: string[] = [];
+
+function rememberAsked(id: string, sig: string): void {
+  SESSION_ASKED_IDS.push(id);
+  SESSION_ASKED_SIGS.push(sig);
+  if (SESSION_ASKED_IDS.length > 40) SESSION_ASKED_IDS.shift();
+  if (SESSION_ASKED_SIGS.length > 40) SESSION_ASKED_SIGS.shift();
+}
 
 interface Plant {
   id: PlantId; col: number; row: number;
@@ -131,6 +142,9 @@ export class BattleScene extends Phaser.Scene {
   private waveTrackLeft = 261;
   private waveTrackW = 250;
   private quizBtnPos = { x: 1152, y: 722 };
+  private battleSpeed: 1 | 2 = 1;
+  private askedIds = new Set<string>();
+  private askedSigs = new Set<string>();
 
   private playMs = 0;
   private eyeMs = 0;
@@ -156,6 +170,9 @@ export class BattleScene extends Phaser.Scene {
     // 从模块缓存取静态题库，消除进关同步生成顿挫
     this.bank = bankForSkills(getCachedStaticBank(), this.level.skills);
     this.recent = [];
+    this.battleSpeed = 1;
+    this.askedIds = new Set(SESSION_ASKED_IDS);
+    this.askedSigs = new Set(SESSION_ASKED_SIGS);
     this.deck = this.buildRecommendedDeck();
 
     this.plants = []; this.zombies = []; this.peas = []; this.suns = [];
@@ -193,6 +210,8 @@ export class BattleScene extends Phaser.Scene {
 
   create() {
     fitViewportCamera(this);
+    const vp = viewportRect(this);
+    fitGridToViewport(vp.left + vp.safeX, vp.right - vp.safeX);
     this.drawBackdrop();
     this.drawLawn();
     this.initMowers();
@@ -200,6 +219,7 @@ export class BattleScene extends Phaser.Scene {
     this.cardsLayer = this.add.container(0, 0).setDepth(452);
     this.drawSeedBar();
     this.drawShovel();
+    this.drawSpeedButton();
     this.drawBook();
     this.initPlacementPreview();
     this.syncHud();
@@ -210,7 +230,22 @@ export class BattleScene extends Phaser.Scene {
       if (this.selected || this.shovelMode) this.updatePlacementPreview(p.worldX, p.worldY);
     });
     this.input.on('pointerdown', () => audio.unlock());
-    this.events.on('shutdown', () => { audio.stopVoice(); bus.clear(); });
+
+    let lastCamW = this.cameras.main.width;
+    const onResize = () => {
+      const nextW = this.cameras.main.width;
+      if (this.readyPhase && !this.ended && Math.abs(nextW - lastCamW) > 24) {
+        lastCamW = nextW;
+        this.scene.restart({ levelId: this.level.id, store: this.store });
+      }
+    };
+    this.scale.on('resize', onResize);
+    this.events.once('shutdown', () => {
+      this.scale.off('resize', onResize);
+      resetGridLayout();
+      audio.stopVoice();
+      bus.clear();
+    });
   }
 
   // ══════════ 绘本级 4 套主题背景 ══════════
@@ -320,21 +355,24 @@ export class BattleScene extends Phaser.Scene {
       g.fillCircle(bx - 22, yBottom - 40, 28);
     }
 
-    // 左侧温润童话小屋（矮胖圆润比例，给小铲车留足车位）
+    // 左侧温润童话小屋（紧贴最左列小铲车，全宽手机屏幕不再甩在远处）
+    const houseW = 110;
+    const houseLeft = Math.round(frontLeft - 72 - houseW);
+    const houseMid = houseLeft + houseW / 2;
     g.fillStyle(0xfff1d6, 1);
-    g.fillRoundedRect(8, yTop + 44, 110, yBottom - yTop - 44, 16);
+    g.fillRoundedRect(houseLeft, yTop + 44, houseW, yBottom - yTop - 44, 16);
     g.fillStyle(0xd98a5b, 1);
-    g.fillRoundedRect(82, yTop + 2, 18, 32, 6);
+    g.fillRoundedRect(houseLeft + 74, yTop + 2, 18, 32, 6);
     g.fillStyle(0xf26b4f, 1);
-    g.fillTriangle(2, yTop + 52, 63, yTop - 8, 124, yTop + 52);
+    g.fillTriangle(houseLeft - 6, yTop + 52, houseMid, yTop - 8, houseLeft + houseW + 6, yTop + 52);
     g.fillStyle(0x8b6239, 1);
-    g.fillRoundedRect(39, yBottom - 98, 48, 92, 24);
+    g.fillRoundedRect(houseMid - 24, yBottom - 98, 48, 92, 24);
     g.fillStyle(0x7ec8f2, 1);
-    g.fillCircle(63, yTop + 106, 17);
+    g.fillCircle(houseMid, yTop + 106, 17);
     g.lineStyle(4, 0xffffff, 0.9);
-    g.strokeCircle(63, yTop + 106, 17);
+    g.strokeCircle(houseMid, yTop + 106, 17);
 
-    const hit = this.add.rectangle(W / 2, (yTop + yBottom) / 2, W, yBottom - yTop, 0xffffff, 0.001);
+    const hit = this.add.rectangle(W / 2, (yTop + yBottom) / 2, W + 1400, yBottom - yTop, 0xffffff, 0.001);
     hit.setInteractive({ useHandCursor: true }).setDepth(50);
     hit.on('pointerup', (p: Phaser.Input.Pointer) => {
       const cell = cellAt(p.worldX, p.worldY);
@@ -427,12 +465,12 @@ export class BattleScene extends Phaser.Scene {
       fontSize: 32, fill: 0xff9b42, radius: 22,
     }).setDepth(452);
 
-    // ── 4. 底部状态条（在左边界与右下角答题大胶囊之间全宽居中） ──
+    // ── 4. 底部状态条（随实际屏幕宽度全宽舒展） ──
     const bHud = this.add.container(0, 0).setDepth(450).setVisible(false);
     this.bottomHud = bHud;
-    const barLeft = Math.max(xMin + 40, W / 2 - 430);
-    const barRight = Math.min(xMax - 224, barLeft + 840);
-    const barW = Math.max(620, barRight - barLeft);
+    const barLeft = xMin + 12;
+    const barRight = xMax - 220;
+    const barW = Math.max(660, barRight - barLeft);
     const barBg = this.add.graphics();
     barBg.fillStyle(0x000000, 0.14);
     barBg.fillRoundedRect(barLeft + 4, 706, barW, 66, 26);
@@ -477,8 +515,8 @@ export class BattleScene extends Phaser.Scene {
     const xMax = vp.right - vp.safeX;
     const usable = this.deck.filter((p) => PLANTS[p]).slice(0, 8);
     const n = Math.max(1, usable.length);
-    const trayMinLeft = xMin + 166;
-    const trayMaxRight = xMax - 224;
+    const trayMinLeft = xMin + 162;
+    const trayMaxRight = xMax - 324;
     const maxTrayW = Math.max(760, trayMaxRight - trayMinLeft);
     const trayCx = (trayMinLeft + trayMaxRight) / 2;
 
@@ -590,7 +628,7 @@ export class BattleScene extends Phaser.Scene {
 
   private drawShovel() {
     const vp = viewportRect(this);
-    const x = vp.right - vp.safeX - 158;
+    const x = vp.right - vp.safeX - 264;
     const y = 62;
     const c = this.add.container(x, y).setDepth(452);
 
@@ -623,6 +661,39 @@ export class BattleScene extends Phaser.Scene {
         this.hidePlacementPreview();
       }
       this.shovelRing.setVisible(this.shovelMode);
+    });
+  }
+
+  private drawSpeedButton() {
+    const vp = viewportRect(this);
+    const x = vp.right - vp.safeX - 156;
+    const y = 62;
+    const c = this.add.container(x, y).setDepth(452);
+    const bg = this.add.graphics();
+    const ico = emojiText(this, 0, -14, '⏩', 30);
+    const tx = label(this, 0, 24, '', 19, '#ffffff').setFontStyle('bold');
+    c.add([bg, ico, tx]);
+
+    const paintSpeed = () => {
+      const fast = this.battleSpeed === 2;
+      bg.clear();
+      bg.fillStyle(0x000000, 0.16);
+      bg.fillRoundedRect(-46, -44, 96, 96, 22);
+      bg.fillStyle(fast ? 0xffb703 : 0x4aa8e0, 1);
+      bg.fillRoundedRect(-48, -48, 96, 96, 22);
+      bg.lineStyle(3.5, 0xffffff, 0.9);
+      bg.strokeRoundedRect(-48, -48, 96, 96, 22);
+      tx.setText(fast ? '2倍速' : '1倍速').setColor(fast ? '#5a3d00' : '#ffffff');
+    };
+    paintSpeed();
+
+    c.setSize(96, 96).setInteractive({ useHandCursor: true });
+    c.on('pointerdown', () => this.tweens.add({ targets: c, scale: 0.94, duration: 70, yoyo: true }));
+    c.on('pointerup', () => {
+      audio.sfx('tap');
+      this.battleSpeed = this.battleSpeed === 1 ? 2 : 1;
+      paintSpeed();
+      toast(this, this.battleSpeed === 2 ? '已切换 2 倍速！' : '已恢复 1 倍速', false);
     });
   }
 
@@ -730,8 +801,8 @@ export class BattleScene extends Phaser.Scene {
     const bar = this.add.container(0, 0).setDepth(520);
     this.readyBar = bar;
 
-    const barLeft = Math.max(xMin + 30, W / 2 - 440);
-    const barRight = Math.min(xMax - 220, barLeft + 840);
+    const barLeft = xMin + 12;
+    const barRight = xMax - 220;
     const barW = Math.max(660, barRight - barLeft);
 
     const bg = this.add.graphics();
@@ -1004,18 +1075,31 @@ export class BattleScene extends Phaser.Scene {
   // ══════════ 答题 ══════════
   private openQuiz() {
     if (this.quizOpen || this.paused || this.ended || this.readyPhase) return;
-    const item = (this.rng.bool(0.45)
-      ? makeBattleItem(this.rng, this.level.skills, () => this.snapshot())
-      : null)
-      ?? pickItem({
-        skills: this.store.data.skills,
-        pool: this.level.skills,
-        recent: this.recent,
-        dueReview: dueIds(this.store.data.srs, Date.now()),
-        bank: this.bank,
-        rng: this.rng,
-      });
+    let battleItem: Item | null = null;
+    if (this.rng.bool(0.3)) {
+      for (let t = 0; t < 4; t++) {
+        const cand = makeBattleItem(this.rng, this.level.skills, () => this.snapshot());
+        if (cand && !this.askedSigs.has(itemSignature(cand))) {
+          battleItem = cand;
+          break;
+        }
+      }
+    }
+    const item = battleItem ?? pickItem({
+      skills: this.store.data.skills,
+      pool: this.level.skills,
+      recent: this.recent,
+      dueReview: dueIds(this.store.data.srs, Date.now()),
+      bank: this.bank,
+      rng: this.rng,
+      excludeIds: this.askedIds,
+      excludeSigs: this.askedSigs,
+    });
     if (!item) { toast(this, '这一关的题目都练完啦'); return; }
+    const sig = itemSignature(item);
+    this.askedIds.add(item.id);
+    this.askedSigs.add(sig);
+    rememberAsked(item.id, sig);
     for (const s of this.level.skills) this.store.skill(s);
 
     this.quizOpen = true;
@@ -1131,7 +1215,7 @@ export class BattleScene extends Phaser.Scene {
     }
 
     if (this.paused || this.readyPhase || this.quizOpen) return;
-    const dt = delta * (this.quizOpen ? QUIZ_TIME_SCALE : 1);
+    const dt = delta * this.battleSpeed;
     this.clock += dt;
 
     this.tickWaves();
@@ -1139,7 +1223,7 @@ export class BattleScene extends Phaser.Scene {
     this.tickZombies(dt);
     this.tickPeas(dt);
     this.tickSuns();
-    this.tickCards(delta);
+    this.tickCards(dt);
     this.updateWaveProgress();
     this.checkWin();
   }
@@ -1193,7 +1277,7 @@ export class BattleScene extends Phaser.Scene {
     const usable = pool.length ? pool : ['basic'];
     for (let i = 0; i < w.count; i++) {
       const id = this.rng.pick(usable);
-      this.spawnZombie(id, this.rng.int(0, GRID.rows - 1), i * 900);
+      this.spawnZombie(id, this.rng.int(0, GRID.rows - 1), Math.round((i * 900) / this.battleSpeed));
     }
     this.waveIndex++;
     bus.emit('wave:cleared', { wave: this.waveIndex });
@@ -1347,6 +1431,28 @@ export class BattleScene extends Phaser.Scene {
     }
   }
 
+  private shootSfxFor(t: PlantTrait): SfxName {
+    switch (t) {
+      case 'slow':
+      case 'freeze':
+        return 'shootIce';
+      case 'burn':
+        return 'shootFire';
+      case 'chain':
+        return 'shootVolt';
+      case 'pierce':
+        return 'shootPierce';
+      case 'knockback':
+        return 'shootPunch';
+      case 'bounce':
+        return 'shootBounce';
+      case 'rapid':
+        return 'shootRapid';
+      default:
+        return 'shootPea';
+    }
+  }
+
   private fire(p: Plant, t: PlantTrait) {
     if (!p.sprite.active) return;
     const def = PLANTS[p.id];
@@ -1358,11 +1464,12 @@ export class BattleScene extends Phaser.Scene {
     const shots = def.shots ?? 1;
     for (const row of rows) {
       for (let s = 0; s < shots; s++) {
-        this.time.delayedCall(s * 150, () => {
-          if (!this.plants.includes(p) || this.ended) return;
+        this.time.delayedCall(Math.round((s * 150) / this.battleSpeed), () => {
+          if (!this.plants.includes(p) || this.ended || this.quizOpen || this.paused) return;
           const { x, y } = cellCenter(p.col, row);
           const key = t === 'slow' || t === 'freeze' ? 'pea_ice' : t === 'burn' ? 'pea_fire' : t === 'chain' ? 'pea_star' : 'pea';
           const sprite = addArt(this, x + 26, y - 10, key).setScale(0.28 * rowScale(row)).setDepth(rowDepth(row) + 4);
+          if (row === rows[0]) audio.sfx(this.shootSfxFor(t));
           this.peas.push({
             sprite, row, dmg: def.damage,
             slow: t === 'slow', freeze: t === 'freeze', burn: t === 'burn' || (def.burnDps ?? 0) > 0,
@@ -1383,7 +1490,7 @@ export class BattleScene extends Phaser.Scene {
     const radius = radiusCells === 0 ? 52 : radiusCells * GRID.cw * 1.05;
     const boom = this.add.circle(x, y, 20, freezeMs ? 0x9fe8ff : 0xffd23f, 0.85).setDepth(320);
     this.tweens.add({ targets: boom, scale: radius / 20, alpha: 0, duration: 420, onComplete: () => boom.destroy() });
-    audio.sfx('burst');
+    audio.sfx(freezeMs > 0 ? 'boomIce' : 'boom');
     for (const z of [...this.zombies]) {
       if (Phaser.Math.Distance.Between(x, y, z.sprite.x, z.sprite.y) < radius) {
         if (freezeMs && z.def.behavior !== 'iceTrail') z.freezeUntil = this.clock + freezeMs;
@@ -1520,7 +1627,8 @@ export class BattleScene extends Phaser.Scene {
   private tickPeas(dt: number) {
     for (const pea of [...this.peas]) {
       pea.sprite.x += 470 * (dt / 1000);
-      if (pea.sprite.x > W + 30) { this.removePea(pea); continue; }
+      const peaLimit = (W + this.cameras.main.width) / 2 + 80;
+      if (pea.sprite.x > peaLimit) { this.removePea(pea); continue; }
 
       if (!pea.boosted) {
         const torch = this.plants.find((p) => PLANTS[p.id].trait === 'boost' && p.row === pea.row
@@ -1533,6 +1641,7 @@ export class BattleScene extends Phaser.Scene {
           pea.burnMs = PLANTS[torch.id].burnMs ?? pea.burnMs;
           setArt(pea.sprite, 'pea_fire');
           pea.sprite.setScale(pea.sprite.scale * 1.25);
+          audio.sfx('shootFire');
         }
       }
 

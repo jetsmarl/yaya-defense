@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { GRID, cellAt, cellCenter, fitGridToViewport, resetGridLayout } from '../src/config';
 import { Rng } from '../src/core/rng';
 import {
-  expected, newSkillState, pickLevel, update, Placement, TARGET_P, FLOOR_P,
+  expected, itemSignature, newSkillState, pickItem, pickLevel, update, Placement, TARGET_P, FLOOR_P,
 } from '../src/core/adaptive';
 import {
   award, comboMultiplier, newEconomy, spend, starsFor, SUN_CAP, QUOTA_PER_LEVEL,
@@ -9,6 +10,10 @@ import {
 import { dueIds, graduated, schedule } from '../src/core/srs';
 import { MemoryStorage, SaveStore, migrate, newSave, SAVE_VERSION } from '../src/core/save';
 import { buildBank } from '../src/data/templates';
+import { buildHanziBank } from '../src/data/templates-hanzi';
+import { makeBattleItem } from '../src/data/templates-battle';
+import { EMPTY_SNAPSHOT } from '../src/core/battle-types';
+import { HANZI_MAP } from '../src/data/hanzi500';
 import { atomText, atomsToSentence, numberText } from '../src/data/atoms';
 import type { Level } from '../src/core/types';
 
@@ -293,6 +298,100 @@ describe('题库不变量', () => {
     for (const it of linkItems) {
       expect(it.visual?.kind).toBe('link');
       expect(Array.isArray(it.answer)).toBe(true);
+    }
+  });
+
+  it('pickItem 配合 excludeIds / excludeSigs 时连续抽题不反复重复', () => {
+    const rng = new Rng(42);
+    const smallBank = bank.filter((i) => i.skill === 'math.count' || i.skill === 'math.add').slice(0, 14);
+    const excludeIds = new Set<string>();
+    const excludeSigs = new Set<string>();
+    const pickedIds: string[] = [];
+    for (let k = 0; k < 10; k++) {
+      const it = pickItem({
+        skills: { 'math.count': newSkillState(1), 'math.add': newSkillState(1) },
+        pool: ['math.count', 'math.add'],
+        recent: [],
+        dueReview: smallBank.slice(0, 3).map((x) => x.id),
+        bank: smallBank,
+        rng,
+        excludeIds,
+        excludeSigs,
+      });
+      expect(it).not.toBeNull();
+      pickedIds.push(it!.id);
+      excludeIds.add(it!.id);
+      excludeSigs.add(itemSignature(it!));
+    }
+    expect(new Set(pickedIds).size).toBe(10);
+  });
+
+  it('fitGridToViewport 在 20:9 宽屏手机拉宽草坪后格子坐标仍可精准反解，离开后能重置', () => {
+    try {
+      fitGridToViewport(-200, 1480);
+      expect(GRID.cw).toBeGreaterThan(108);
+      for (let r = 0; r < GRID.rows; r++) {
+        for (let c = 0; c < GRID.cols; c++) {
+          const pt = cellCenter(c, r);
+          expect(cellAt(pt.x, pt.y)).toEqual({ col: c, row: r });
+        }
+      }
+    } finally {
+      resetGridLayout();
+    }
+    expect(GRID.cw).toBe(108);
+  });
+
+  it('战场数植物 3 种各 1 棵时视觉总数严格等于 3，且僵尸超限时不错配成植物答案', () => {
+    const rng = new Rng(77);
+    const snap3Plants = {
+      ...EMPTY_SNAPSHOT,
+      plantsAlive: 3,
+      plantsByType: { sunbean: 1, peasprout: 1, puffshroom: 1 },
+      zombiesAlive: 0,
+      zombiesByType: {},
+    };
+    let checked = 0;
+    for (let i = 0; i < 40; i++) {
+      const it = makeBattleItem(rng, ['math.count'], () => snap3Plants);
+      if (it?.visual?.kind === 'battle' && it.stem.text?.includes('植物')) {
+        const shown = it.visual.plants.reduce((s, p) => s + p.n, 0);
+        expect(shown).toBe(3);
+        expect(it.answer).toBe('n3');
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+
+    // 僵尸 12 只超出 L1 上限 10，回退问植物 3 棵时题干和视觉必须同步为植物
+    const snapOverflow = {
+      ...EMPTY_SNAPSHOT,
+      plantsAlive: 3,
+      plantsByType: { sunbean: 1, peasprout: 1, puffshroom: 1 },
+      zombiesAlive: 12,
+      zombiesByType: { basic: 6, cone: 6 },
+    };
+    for (let i = 0; i < 30; i++) {
+      const it = makeBattleItem(rng, ['math.count'], () => snapOverflow);
+      if (it?.level === 1 && it.visual?.kind === 'battle') {
+        expect(it.stem.text).toContain('植物');
+        expect(it.visual.plants.reduce((s, p) => s + p.n, 0)).toBe(3);
+        expect(it.answer).toBe('n3');
+      }
+    }
+  });
+
+  it('varOddRead L5 异音辨析题目答案读音与其余三个同音字确实不同', () => {
+    const hz = buildHanziBank(new Rng(20260901), 12);
+    const l5Odd = hz.filter((it) => it.skill === 'han.freq' && it.level === 5 && it.stem.text?.includes('不一样'));
+    expect(l5Odd.length).toBeGreaterThan(0);
+    for (const it of l5Odd) {
+      const ans = it.answer as string;
+      const ansPy = HANZI_MAP[ans.slice(1)]?.pinyin;
+      const othersPy = it.options.filter((o) => o.id !== ans).map((o) => HANZI_MAP[o.text ?? '']?.pinyin);
+      expect(ansPy).toBeTruthy();
+      expect(new Set(othersPy).size).toBe(1);
+      expect(othersPy[0]).not.toBe(ansPy);
     }
   });
 });

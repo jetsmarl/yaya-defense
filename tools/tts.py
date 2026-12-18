@@ -95,20 +95,23 @@ async def main():
 
     atoms_map = {}
     texts_map = {}
+    seqs_map = {}
     for a in atoms:
         fn = f"{a['id']}.mp3"
         if not (OUT / fn).exists():
             continue
         if a["id"].startswith("ui_"):
             texts_map[a["text"]] = fn
+        elif "seqKey" in a:
+            seqs_map[a["seqKey"]] = fn
         else:
             atoms_map[a["id"]] = fn
 
-    manifest = {"atoms": atoms_map, "texts": texts_map}
+    manifest = {"atoms": atoms_map, "texts": texts_map, "seqs": seqs_map}
     (OUT / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), "utf-8"
     )
-    print(f"✅ manifest.json 写入原子 {len(atoms_map)} 条 + 界面语音 {len(texts_map)} 条")
+    print(f"✅ manifest.json 写入原子 {len(atoms_map)} 条 + 界面语音 {len(texts_map)} 条 + 整句 {len(seqs_map)} 条")
 
     if failed:
         print(f"⚠️ {len(failed)} 条失败: {failed[:10]}", file=sys.stderr)
