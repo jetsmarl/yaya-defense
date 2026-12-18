@@ -20,6 +20,7 @@ import { ZOMBIE_ORDER } from '../src/data/zombies';
 import type { Item, Voice } from '../src/core/types';
 
 const SKIN_NAMES = ['魔术帽', '酷墨镜', '小皇冠', '蝴蝶结', '太阳帽', '小彩虹', '樱花发卡', '星星发箍'];
+const HERO_NAME = '黄恩言';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = resolve(root, 'src/data/generated');
@@ -97,13 +98,22 @@ const uiPhrases = new Set<string>([
   '记住它们',
   '太棒了',
   '太棒了！',
+  `${HERO_NAME}太棒啦！`,
   '答对啦！',
   '你学会了！',
   '欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩',
+  `${HERO_NAME}，欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩`,
   '芽芽和你一起守草坪！',
+  `${HERO_NAME}，芽芽和你一起守草坪！`,
   '答对题目就能收好多阳光！',
+  `${HERO_NAME}答对题目就能收好多阳光！`,
   '拿三颗星可以开盲盒换装哦！',
+  `${HERO_NAME}拿三颗星就能开盲盒换装哦！`,
   '我们来参加入学小闯关，答对就有小星星',
+  `${HERO_NAME}，我们来参加入学小闯关，答对就有小星星`,
+  `${HERO_NAME}太厉害了，拿到三颗星！`,
+  `${HERO_NAME}守住草坪啦，你真棒！`,
+  `${HERO_NAME}别灰心，下次一定能守住！`,
   '数学过关啦，接下来玩识字写字',
   '识字写字过关啦，接下来玩思维专注',
   '数学、识字和思维定好啦！拼音有点难，你可以先跳过，也可以挑战一下',

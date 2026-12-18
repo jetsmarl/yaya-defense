@@ -8,7 +8,7 @@ import {
   award, comboMultiplier, newEconomy, spend, starsFor, SUN_CAP, QUOTA_PER_LEVEL,
 } from '../src/core/economy';
 import { dueIds, graduated, schedule } from '../src/core/srs';
-import { MemoryStorage, SaveStore, migrate, newSave, SAVE_VERSION } from '../src/core/save';
+import { DEFAULT_NICKNAME, MemoryStorage, SaveStore, migrate, newSave, SAVE_VERSION } from '../src/core/save';
 import { buildBank } from '../src/data/templates';
 import { buildHanziBank } from '../src/data/templates-hanzi';
 import { makeBattleItem } from '../src/data/templates-battle';
@@ -173,11 +173,17 @@ describe('错题间隔重复', () => {
 });
 
 describe('存档', () => {
-  it('新存档带默认设置与初始植物', () => {
+  it('新存档带默认设置与初始植物，默认主角为黄恩言', () => {
     const s = newSave();
     expect(s.version).toBe(SAVE_VERSION);
+    expect(s.child.nickname).toBe(DEFAULT_NICKNAME);
+    expect(s.child.nickname).toBe('黄恩言');
     expect(s.settings.eyeBreak).toBe(true);
     expect(s.progress.unlockedPlants).toContain('peasprout');
+  });
+  it('旧默认昵称「小芽芽」会自动升级为「黄恩言」', () => {
+    const m = migrate({ version: 2, child: { nickname: '小芽芽', createdAt: 100 } });
+    expect(m.child.nickname).toBe('黄恩言');
   });
   it('损坏的 JSON 不会让游戏崩', () => {
     const store = new SaveStore(new MemoryStorage());

@@ -96,8 +96,16 @@ export class HomeScene extends Phaser.Scene {
       this.uiLayer.add(emojiText(this, s.x, s.y, s.c, 30).setAlpha(0.85));
     }
 
-    // ── 1. 顶部栏（左标题徽标 + 右今日时长 & 家长按钮，自适应撑满左右） ──
-    const titleW = Math.min(440, Math.max(360, Math.round(usableW * 0.34)));
+    // ── 1. 顶部栏（左Logo标题 + 中央「黄恩言」小勇士荣誉铭牌 + 右今日时长 & 家长按钮） ──
+    const heroName = this.store.data.child.nickname;
+    const totalStars = Object.values(this.store.data.progress.stars).reduce<number>((s, n) => s + n, 0);
+    const rankTitle = totalStars >= 100 ? '👑 植物大将军'
+      : totalStars >= 45 ? '🌟 智多星队长'
+        : totalStars >= 15 ? '🌻 阳光小卫士'
+          : '🌱 见习小勇士';
+
+    const hasLogo = this.textures.exists('app_logo');
+    const titleW = Math.min(350, Math.max(300, Math.round(usableW * 0.27)));
     const titleBg = this.add.graphics();
     titleBg.fillStyle(0x000000, 0.12);
     titleBg.fillRoundedRect(xMin + 4, 18, titleW, 78, 24);
@@ -106,8 +114,35 @@ export class HomeScene extends Phaser.Scene {
     titleBg.lineStyle(4, COLORS.sun, 1);
     titleBg.strokeRoundedRect(xMin, 14, titleW, 78, 24);
     this.uiLayer.add(titleBg);
-    this.uiLayer.add(label(this, xMin + titleW / 2, 42, '芽芽保卫战', 36, '#3a2d1f').setFontStyle('bold'));
-    this.uiLayer.add(label(this, xMin + titleW / 2, 74, '100 关幼升小大冒险', 18, '#5a7a42'));
+    if (hasLogo) {
+      this.uiLayer.add(this.add.image(xMin + 42, 53, 'app_logo').setDisplaySize(58, 58));
+    }
+    const textCx = xMin + (hasLogo ? 36 + (titleW - 36) / 2 : titleW / 2);
+    this.uiLayer.add(label(this, textCx, 41, '芽芽保卫战', 32, '#3a2d1f').setFontStyle('bold'));
+    this.uiLayer.add(label(this, textCx, 72, '100 关幼升小大冒险', 17, '#5a7a42'));
+
+    const badgeLeft = xMin + titleW + 14;
+    const badgeRight = xMax - 282;
+    const badgeW = Math.min(480, badgeRight - badgeLeft);
+    if (badgeW >= 220) {
+      const badgeX = Math.round((badgeLeft + badgeRight - badgeW) / 2);
+      const badgeBg = this.add.graphics();
+      badgeBg.fillStyle(0x000000, 0.12);
+      badgeBg.fillRoundedRect(badgeX + 4, 18, badgeW, 78, 24);
+      badgeBg.fillStyle(0xfff7dc, 1);
+      badgeBg.fillRoundedRect(badgeX, 14, badgeW, 78, 24);
+      badgeBg.lineStyle(4, 0xff9b42, 1);
+      badgeBg.strokeRoundedRect(badgeX, 14, badgeW, 78, 24);
+      this.uiLayer.add(badgeBg);
+
+      const badgeCx = badgeX + badgeW / 2;
+      this.uiLayer.add(
+        label(this, badgeCx, 40, `👑 闯关小勇士 · ${heroName}`, 26, '#b85d00').setFontStyle('bold'),
+      );
+      this.uiLayer.add(
+        label(this, badgeCx, 71, `${rankTitle} · ⭐ ${totalStars} 颗星`, 18, '#4a6b4f').setFontStyle('bold'),
+      );
+    }
 
     const mins = Math.floor(playedTodayMs(this.store.data) / 60000);
     this.uiLayer.add(
@@ -184,7 +219,7 @@ export class HomeScene extends Phaser.Scene {
     this.bubbleText = label(this, bubbleLeft + bubbleW / 2, 726, '', 21, '#3a2d1f').setFontStyle('bold');
     setWrappedText(
       this.bubbleText,
-      hasPlacement ? '先点右边入学考试，或直接选关出发！' : '点我陪你玩！选一关出发吧',
+      hasPlacement ? `${heroName}，先点右边入学考试，或直接选关出发！` : `${heroName}，今天我们去闯哪一关呀？`,
       this.bubbleWrapW,
     );
     this.uiLayer.add(this.bubbleText);
@@ -194,9 +229,9 @@ export class HomeScene extends Phaser.Scene {
       audio.sfx('correct');
       this.yaya.setMood('happy');
       const lines = [
-        '芽芽和你一起守草坪！',
-        '答对题目就能收好多阳光！',
-        '拿三颗星可以开盲盒换装哦！',
+        `${heroName}，芽芽和你一起守草坪！`,
+        `${heroName}答对题目就能收好多阳光！`,
+        `${heroName}拿三颗星就能开盲盒换装哦！`,
       ];
       const msg = lines[Math.floor(Math.random() * lines.length)];
       setWrappedText(this.bubbleText, msg, this.bubbleWrapW);
@@ -209,7 +244,7 @@ export class HomeScene extends Phaser.Scene {
       this.welcomeSpoken = true;
       this.time.delayedCall(400, () => {
         if (this.scene.isActive()) {
-          audio.speak('欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩');
+          audio.speak(`${heroName}，欢迎来到芽芽保卫战!先参加入学考试,或者直接点关卡玩`);
         }
       });
     }

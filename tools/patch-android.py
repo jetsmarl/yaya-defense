@@ -13,6 +13,7 @@ CI 里对 `npx cap add android` 生成的原生工程打补丁。
 import os
 import pathlib
 import re
+import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -142,6 +143,50 @@ android {
     return s + block
 
 
+def apply_icons():
+    src_root = ROOT / "assets/android-icons"
+    res_root = ANDROID / "app/src/main/res"
+    if not src_root.exists():
+        print("· 未发现 assets/android-icons，跳过图标替换")
+        return
+
+    for stale in [
+        res_root / "drawable/ic_launcher_background.xml",
+        res_root / "drawable-v24/ic_launcher_foreground.xml",
+    ]:
+        if stale.exists():
+            stale.unlink()
+
+    for mip in src_root.glob("mipmap-*"):
+        dst_dir = res_root / mip.name
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for png in mip.glob("*.png"):
+            shutil.copy2(png, dst_dir / png.name)
+
+    values_dir = res_root / "values"
+    values_dir.mkdir(parents=True, exist_ok=True)
+    (values_dir / "ic_launcher_background.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<resources>\n'
+        '    <color name="ic_launcher_background">#7EC8F2</color>\n'
+        '</resources>\n',
+        "utf-8",
+    )
+
+    anydpi_dir = res_root / "mipmap-anydpi-v26"
+    anydpi_dir.mkdir(parents=True, exist_ok=True)
+    adaptive_xml = (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <background android:drawable="@color/ic_launcher_background"/>\n'
+        '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+        '</adaptive-icon>\n'
+    )
+    (anydpi_dir / "ic_launcher.xml").write_text(adaptive_xml, "utf-8")
+    (anydpi_dir / "ic_launcher_round.xml").write_text(adaptive_xml, "utf-8")
+    print("✓ patched Android 自适应桌面图标与启动图")
+
+
 def main():
     if not ANDROID.exists():
         print("✗ android/ 不存在,先跑 npx cap add android", file=sys.stderr)
@@ -152,6 +197,7 @@ def main():
         patch(act, main_activity_java, required=False)
     patch(ANDROID / "variables.gradle", variables, required=False)
     patch(ANDROID / "app/build.gradle", app_gradle)
+    apply_icons()
     return 0
 
 

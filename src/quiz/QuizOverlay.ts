@@ -8,6 +8,7 @@ import { addArt } from '../art/TextureFactory';
 import { HANZI_MAP } from '../data/hanzi500';
 import { decompose } from '../data/pinyin';
 import { numberText } from '../data/atoms';
+import { DEFAULT_NICKNAME } from '../core/save';
 
 export interface QuizCallbacks {
   /** attempt: 1 一次对 / 2 提示后对 / 3 讲解后对 / 0 放弃 */
@@ -36,11 +37,19 @@ export class QuizOverlay {
   private bubbleWrapW = 860;
   private modalW = 1112;
   private sunFlyTarget = { x: 100, y: 44 };
+  private playerName = DEFAULT_NICKNAME;
 
-  constructor(scene: Phaser.Scene, item: Item, cb: QuizCallbacks, yayaSkin: string | null = null) {
+  constructor(
+    scene: Phaser.Scene,
+    item: Item,
+    cb: QuizCallbacks,
+    yayaSkin: string | null = null,
+    playerName = DEFAULT_NICKNAME,
+  ) {
     this.scene = scene;
     this.item = item;
     this.cb = cb;
+    this.playerName = playerName || DEFAULT_NICKNAME;
 
     const vp = viewportRect(scene);
     this.modalW = Math.min(Math.max(1060, Math.round(vp.width - vp.safeX * 2)), 1480);
@@ -790,8 +799,8 @@ export class QuizOverlay {
           const card = this.cards.get(s.filled!)!;
           this.paint(card, COLORS.right);
         });
-        this.setBubble('排得真整齐！你太棒啦！', 'happy');
-        audio.speak('太棒了');
+        this.setBubble(`排得真整齐！${this.playerName}太棒啦！`, 'happy');
+        audio.speak(`${this.playerName}太棒啦！`);
         this.sunBurst(W / 2, slotY);
         const attempt = (this.tries === 1 ? 1 : 2) as 1 | 2;
         this.scene.time.delayedCall(900, () => {
@@ -963,8 +972,8 @@ export class QuizOverlay {
 
           if (leftCards.every((x) => x.matched)) {
             this.locked = true;
-            this.setBubble('太棒啦！全部好朋友都连对啦！', 'happy');
-            audio.speak('太棒了');
+            this.setBubble(`全部好朋友都连对啦！${this.playerName}太棒啦！`, 'happy');
+            audio.speak(`${this.playerName}太棒啦！`);
             this.sunBurst(W / 2, baseY + gapY / 2);
             const attempt = (mistakes === 0 ? 1 : 2) as 1 | 2;
             this.scene.time.delayedCall(900, () => {
@@ -1023,7 +1032,7 @@ export class QuizOverlay {
       audio.sfx(this.tries === 1 ? 'correct' : 'sun');
       this.paint(card, COLORS.right);
       this.scene.tweens.add({ targets: card, scale: 1.15, duration: 130, yoyo: true });
-      const praise = this.tries === 1 ? '太棒了！' : this.tries === 2 ? '答对啦！' : '你学会了！';
+      const praise = this.tries === 1 ? `${this.playerName}太棒啦！` : this.tries === 2 ? '答对啦！' : '你学会了！';
       this.setBubble(praise, 'happy');
       audio.speak(praise);
       this.sunBurst(card.x, card.y);

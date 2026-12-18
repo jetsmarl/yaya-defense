@@ -815,7 +815,7 @@ export class BattleScene extends Phaser.Scene {
     bar.add(bg);
 
     bar.add(label(this, barLeft + 148, 704, this.level.name, 24, '#3a2d1f').setFontStyle('bold'));
-    bar.add(label(this, barLeft + 148, 740, '已配好推荐植物，点出发！', 18, '#5a7a42'));
+    bar.add(label(this, barLeft + 148, 740, `🛡️ ${this.store.data.child.nickname} 正在备战 · 点出发`, 18, '#5a7a42'));
 
     bar.add(bigButton(this, barRight - 368, 720, 184, 80, '🌱 换植物', () => {
       this.openDeckPicker();
@@ -1114,7 +1114,7 @@ export class BattleScene extends Phaser.Scene {
         this.overlay = null;
         this.tutContainer?.setVisible(true);
       },
-    }, this.store.data.progress.equippedSkin);
+    }, this.store.data.progress.equippedSkin, this.store.data.child.nickname);
   }
 
   private resolveQuiz(item: Item, attempt: 0 | 1 | 2 | 3, tags: string[]) {

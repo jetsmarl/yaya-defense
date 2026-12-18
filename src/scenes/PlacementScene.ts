@@ -49,8 +49,9 @@ export class PlacementScene extends Phaser.Scene {
     g.lineStyle(6, COLORS.sun, 1);
     g.strokeRoundedRect(220, 170, 840, 440, 32);
 
+    const heroName = this.store.data.child.nickname;
     createYaya(this, 310, 390, this.store.data.progress.equippedSkin, 0.95);
-    this.title = label(this, W / 2 + 70, 256, '🎓 入学小闯关', 50, '#3a2d1f').setFontStyle('bold');
+    this.title = label(this, W / 2 + 70, 256, `🎓 ${heroName}的入学小闯关`, 46, '#3a2d1f').setFontStyle('bold');
     this.sub = label(this, W / 2 + 70, 344, '', 28, '#5a7a42');
     this.btnLayer = this.add.container(0, 0);
 
@@ -61,7 +62,7 @@ export class PlacementScene extends Phaser.Scene {
       this.scene.start('Home', { store: this.store });
     }, { fill: 0xff9b42, fontSize: 24 });
 
-    audio.speak('我们来参加入学小闯关，答对就有小星星');
+    audio.speak(`${heroName}，我们来参加入学小闯关，答对就有小星星`);
     setWrappedText(this.sub, '先玩数学、识字和思维（每科 3 题），拼音放在最后，可以自由选择！', 520);
   }
 
@@ -98,7 +99,7 @@ export class PlacementScene extends Phaser.Scene {
         this.busy = false;
         this.time.delayedCall(250, () => this.askNext());
       },
-    });
+    }, this.store.data.progress.equippedSkin, this.store.data.child.nickname);
   }
 
   private finishDomain() {

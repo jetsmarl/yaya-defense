@@ -90,7 +90,7 @@ export class ParentScene extends Phaser.Scene {
 
   private buildReport() {
     const add = (o: Phaser.GameObjects.GameObject) => this.reportRoot.add(o);
-    add(label(this, W / 2, 56, '学习报告与家长设置', 42, '#ffd23f').setFontStyle('bold'));
+    add(label(this, W / 2, 56, `${this.store.data.child.nickname}的学习报告与家长设置`, 42, '#ffd23f').setFontStyle('bold'));
 
     const skills = this.store.data.skills;
     const domains: Domain[] = ['math', 'pinyin', 'hanzi', 'think', 'english', 'ready'];

@@ -2,6 +2,7 @@ import type { SaveData, SkillId, SkillState } from './types';
 import { newSkillState } from './adaptive';
 
 export const SAVE_VERSION = 2;
+export const DEFAULT_NICKNAME = '黄恩言';
 const KEY = 'yaya-defense:save';
 
 /** 极简存储适配:浏览器/WebView 用 localStorage,node 测试用内存 */
@@ -36,7 +37,7 @@ function defaultStorage(): Storage {
   return new MemoryStorage();
 }
 
-export function newSave(nickname = '小芽芽'): SaveData {
+export function newSave(nickname = DEFAULT_NICKNAME): SaveData {
   return {
     version: SAVE_VERSION,
     child: { nickname, createdAt: Date.now() },
@@ -93,7 +94,7 @@ export function migrate(raw: unknown): SaveData {
   }
   // 防御性补齐:任何字段缺失都不该让游戏崩
   const base = newSave();
-  return {
+  const merged = {
     ...base,
     ...s,
     child: { ...base.child, ...(s.child as object) },
@@ -104,6 +105,10 @@ export function migrate(raw: unknown): SaveData {
     srs: (s.srs as SaveData['srs']) ?? {},
     version: SAVE_VERSION,
   } as SaveData;
+  if (!merged.child.nickname || merged.child.nickname === '小芽芽') {
+    merged.child.nickname = DEFAULT_NICKNAME;
+  }
+  return merged;
 }
 
 export class SaveStore {

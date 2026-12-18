@@ -36,7 +36,13 @@ export class ResultScene extends Phaser.Scene {
     const yaya = createYaya(this, 290, 290, this.store.data.progress.equippedSkin, 1.0);
     yaya.setMood(o.stars >= 1 ? 'happy' : 'idle');
 
-    label(this, W / 2 + 40, 122, o.defended ? '草坪守住啦！' : '下次一定行！', 54, '#3a2d1f').setFontStyle('bold');
+    const heroName = this.store.data.child.nickname;
+    const headline = !o.defended
+      ? `💪 ${heroName}下次一定行！`
+      : o.stars >= 3
+        ? `🏆 ${heroName}大获全胜！`
+        : `🎉 ${heroName}守住草坪啦！`;
+    label(this, W / 2 + 40, 122, headline, 50, '#3a2d1f').setFontStyle('bold');
 
     // 星星逐颗弹出
     for (let i = 0; i < 3; i++) {
@@ -54,9 +60,14 @@ export class ResultScene extends Phaser.Scene {
     }
 
     const acc = o.itemsAnswered ? Math.round((o.itemsCorrect / o.itemsAnswered) * 100) : 0;
-    label(this, W / 2 + 40, 326, `你答对了 ${o.itemsCorrect} 道题！`, 38, '#3a2d1f').setFontStyle('bold');
+    label(this, W / 2 + 40, 326, `${heroName}答对了 ${o.itemsCorrect} 道题！`, 38, '#3a2d1f').setFontStyle('bold');
     label(this, W / 2 + 40, 376, `一共答了 ${o.itemsAnswered} 道 · 正确率 ${acc}%`, 26, '#5a7a42');
-    audio.speak(`你答对了 ${o.itemsCorrect} 道题,真厉害`);
+    const resultVoice = !o.defended
+      ? `${heroName}别灰心，下次一定能守住！`
+      : o.stars >= 3
+        ? `${heroName}太厉害了，拿到三颗星！`
+        : `${heroName}守住草坪啦，你真棒！`;
+    audio.speak(resultVoice);
 
     if (o.stars >= 3) {
       let boxOpened = false;
