@@ -8,7 +8,7 @@ import { SKILLS, DOMAIN_NAMES, type Domain } from '../data/skills';
 import type { SaveStore } from '../core/save';
 import { audio } from '../audio/AudioDirector';
 import { QuizOverlay } from '../quiz/QuizOverlay';
-import { bigButton, createYaya, drawStorybookBg, label, setWrappedText } from '../ui/widgets';
+import { bigButton, createYaya, drawStorybookBg, label, setWrappedText, viewportRect } from '../ui/widgets';
 
 /**
  * 入学测评:每个域 3 题二分探底，包装成「入学小闯关」。
@@ -25,6 +25,7 @@ export class PlacementScene extends Phaser.Scene {
   private sub!: Phaser.GameObjects.Text;
   private btnLayer!: Phaser.GameObjects.Container;
   private busy = false;
+  private pendingTimer: Phaser.Time.TimerEvent | null = null;
 
   constructor() {
     super('Placement');
@@ -37,6 +38,30 @@ export class PlacementScene extends Phaser.Scene {
     this.di = 0;
     this.placement = new Placement();
     this.busy = false;
+    this.overlay = null;
+    this.pendingTimer = null;
+  }
+
+  private clearPending() {
+    this.pendingTimer?.remove(false);
+    this.pendingTimer = null;
+  }
+
+  private scheduleNext(delayMs: number) {
+    this.clearPending();
+    this.pendingTimer = this.time.delayedCall(delayMs, () => {
+      this.pendingTimer = null;
+      if (this.scene.isActive()) this.askNext();
+    });
+  }
+
+  private goHome() {
+    this.clearPending();
+    this.overlay?.destroy();
+    this.overlay = null;
+    this.busy = false;
+    audio.stopVoice();
+    this.scene.start('Home', { store: this.store });
   }
 
   create() {
@@ -58,9 +83,15 @@ export class PlacementScene extends Phaser.Scene {
     this.btnLayer.add(bigButton(this, W / 2 + 70, 496, 280, 102, '开始闯关！', () => this.askNext(), {
       fill: 0x58c242, fontSize: 34,
     }));
-    bigButton(this, 120, 64, 160, 88, '回地图', () => {
-      this.scene.start('Home', { store: this.store });
+    const vp = viewportRect(this);
+    bigButton(this, vp.left + vp.safeX + 90, 64, 160, 88, '回地图', () => {
+      this.goHome();
     }, { fill: 0xff9b42, fontSize: 24 });
+    this.events.once('shutdown', () => {
+      this.clearPending();
+      this.overlay?.destroy();
+      this.overlay = null;
+    });
 
     audio.speak(`${heroName}，我们来参加入学小闯关，答对就有小星星`);
     setWrappedText(this.sub, '先玩数学、识字和思维（每科 3 题），拼音放在最后，可以自由选择！', 520);
@@ -92,12 +123,21 @@ export class PlacementScene extends Phaser.Scene {
         this.overlay = null;
         this.busy = false;
         this.placement.answer(attempt > 0);
-        this.time.delayedCall(350, () => this.askNext());
+        this.scheduleNext(350);
       },
       onDismiss: () => {
+        this.clearPending();
         this.overlay = null;
         this.busy = false;
-        this.time.delayedCall(250, () => this.askNext());
+        this.title.setText(`🎓 ${this.store.data.child.nickname}的入学小闯关`);
+        setWrappedText(this.sub, '先休息一下，可以随时点下面继续闯关或回地图！', 520);
+        this.btnLayer.removeAll(true);
+        this.btnLayer.add(bigButton(this, 576, 496, 240, 96, '继续闯关！', () => this.askNext(), {
+          fill: 0x58c242, fontSize: 30,
+        }));
+        this.btnLayer.add(bigButton(this, 856, 496, 220, 96, '回地图', () => this.goHome(), {
+          fill: 0xff9b42, fontSize: 30,
+        }));
       },
     }, this.store.data.progress.equippedSkin, this.store.data.child.nickname);
   }
@@ -120,7 +160,7 @@ export class PlacementScene extends Phaser.Scene {
     this.title.setText(`${DOMAIN_NAMES[domain]} 定好啦！`);
     setWrappedText(this.sub, `从第 ${level} 阶开始。下一科：${DOMAIN_NAMES[this.currentDomain()]}`, 520);
     audio.speak(`${DOMAIN_NAMES[domain]}过关啦，接下来玩${DOMAIN_NAMES[this.currentDomain()]}`);
-    this.time.delayedCall(1400, () => this.askNext());
+    this.scheduleNext(1400);
   }
 
   private promptPinyinChoice(prevDomain: Domain, prevLevel: number) {
@@ -168,7 +208,7 @@ export class PlacementScene extends Phaser.Scene {
       });
     }
     this.btnLayer.add(bigButton(this, W / 2 + 70, 496, 280, 102, '去守草坪！', () => {
-      this.scene.start('Home', { store: this.store });
+      this.goHome();
     }, { fill: 0x58c242, fontSize: 34 }));
   }
 }
